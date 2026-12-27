@@ -1,0 +1,1134 @@
+{
+  "source": "index.html fornecido pelo cliente",
+  "status": "catalogo_extraido_para_conferencia",
+  "notes": [
+    "Apenas produtos ativos no HTML; itens comentados foram excluídos.",
+    "Os grupos internos do HTML foram mantidos como categorias distintas, sem hierarquia.",
+    "Preço em centavos; priceInCents é nulo em divergências e deve ser confirmado antes da importação.",
+    "As referências são caminhos relativos ao HTML antigo; as imagens não foram fornecidas nem copiadas.",
+    "Preservamos nomes e descrições exibidos, inclusive eventuais erros de grafia. Não inventamos ingredientes ou descrições.",
+    "Horários, endereço e bairros são do HTML de origem e precisam de confirmação antes da publicação.",
+    "Não inclui credenciais, pedidos, dados financeiros nem chaves Pix."
+  ],
+  "restaurant": {
+    "name": "Ceará Açaí Burguer",
+    "slugProposed": "ceara-acai-burguer",
+    "addressFromHtml": "Rua Guararapes, n° 1860, Pindorama, Belo Horizonte",
+    "hoursFromHtml": "Terça a domingo, 08:00 às 00:00",
+    "logoPath": "./assets/logo.png",
+    "deliveryNeighborhoodsFromHtml": [
+      "Pindorama",
+      "Glória",
+      "Novo Glória",
+      "Jardim Filadélfia",
+      "Jardim Filadélfia BECOS",
+      "Milanez",
+      "Oitis",
+      "Ceasa",
+      "Padre Eustáquio"
+    ],
+    "deliveryFeeConfirmed": false
+  },
+  "categoryCount": 10,
+  "productCount": 86,
+  "uniqueProductImagePaths": 75,
+  "categories": [
+    {
+      "name": "Promoções",
+      "products": [
+        {
+          "name": "X-Baratão",
+          "description": "Pão de hamburguer, duas carnes, presunto, queijo, bacon, ovo e salada.",
+          "imagePath": "./assets/x-burgola.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1099,
+          "legacyCartPriceInCents": 1099,
+          "priceInCents": 1099,
+          "legacyCartName": "X-Baratao",
+          "sourceLine": 148,
+          "reviewNotes": []
+        },
+        {
+          "name": "X-Baratão + MilkShake",
+          "description": "Pão de hamburguer, duas carnes, presunto, queijo, bacon, ovo e salada + Milkshake.",
+          "imagePath": "./assets/x-burgola-milkshake.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1999,
+          "legacyCartPriceInCents": 1999,
+          "priceInCents": 1999,
+          "legacyCartName": "X-Baratao + Milkshake",
+          "sourceLine": 174,
+          "reviewNotes": []
+        },
+        {
+          "name": "Espaguete na Chapa",
+          "description": "Macarrão, molho shoyu, molho de alho, vinagrete, bacon e frango desfiado.",
+          "imagePath": "./assets/espaguete-na-chapa-peq.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1499,
+          "legacyCartPriceInCents": 1500,
+          "priceInCents": null,
+          "legacyCartName": "Espaguete na Chapa Pequeno",
+          "sourceLine": 200,
+          "reviewNotes": [
+            "Preço exibido diverge do preço utilizado pelo carrinho antigo."
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Sanduíches",
+      "products": [
+        {
+          "name": "Misto Quente",
+          "description": "Pão de forma, 2 presuntos e 2 queijos.",
+          "imagePath": "./assets/misto-quente.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 900,
+          "legacyCartPriceInCents": 900,
+          "priceInCents": 900,
+          "legacyCartName": "misto quente",
+          "sourceLine": 231,
+          "reviewNotes": []
+        },
+        {
+          "name": "Mistão",
+          "description": "Pão de forma, 2 presuntos, 2 queijos, bacon e ovo.",
+          "imagePath": "./assets/mistão.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1100,
+          "legacyCartPriceInCents": 1100,
+          "priceInCents": 1100,
+          "legacyCartName": "mistão",
+          "sourceLine": 256,
+          "reviewNotes": []
+        },
+        {
+          "name": "Hamburguer",
+          "description": "Pão, hamburguer, maionese e salada.",
+          "imagePath": "./assets/hamburguer.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1150,
+          "legacyCartPriceInCents": 1150,
+          "priceInCents": 1150,
+          "legacyCartName": "hamburguer",
+          "sourceLine": 279,
+          "reviewNotes": []
+        },
+        {
+          "name": "X-Burguer",
+          "description": "Pão, hamburguer, e queijo.",
+          "imagePath": "./assets/x-burguer.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1150,
+          "legacyCartPriceInCents": 1150,
+          "priceInCents": 1150,
+          "legacyCartName": "X-Burguer",
+          "sourceLine": 302,
+          "reviewNotes": []
+        },
+        {
+          "name": "X-Salada",
+          "description": "Pão, hamburguer, queijo, batata palha, maionese e salada.",
+          "imagePath": "./assets/x-salada.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1300,
+          "legacyCartPriceInCents": 1300,
+          "priceInCents": 1300,
+          "legacyCartName": "x-salada",
+          "sourceLine": 327,
+          "reviewNotes": []
+        },
+        {
+          "name": "X-Bacon Burguer",
+          "description": "Pão, hamburguer, queijo, bacon, milho, batata palha, maionese e salada.",
+          "imagePath": "./assets/x-bacon-burguer.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1500,
+          "legacyCartPriceInCents": 1500,
+          "priceInCents": 1500,
+          "legacyCartName": "X-bacon-burguer",
+          "sourceLine": 353,
+          "reviewNotes": []
+        },
+        {
+          "name": "X-Egg Burguer",
+          "description": "Pão, hamburguer, queijo, ovo, presunto, milho, maionese e salada.",
+          "imagePath": "./assets/x-egg-burguer.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1500,
+          "legacyCartPriceInCents": 1500,
+          "priceInCents": 1500,
+          "legacyCartName": "x-Egg-Burguer",
+          "sourceLine": 378,
+          "reviewNotes": []
+        },
+        {
+          "name": "X-Egg-Burguer Especial",
+          "description": "Pão, hamburguer, queijo, ovo, presunto, milho, batata palha, maionese e salada.",
+          "imagePath": "./assets/x-egg-burguer-especial.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1550,
+          "legacyCartPriceInCents": 4290,
+          "priceInCents": null,
+          "legacyCartName": "X-Egg-Burguer-Especial",
+          "sourceLine": 404,
+          "reviewNotes": [
+            "Preço exibido diverge do preço utilizado pelo carrinho antigo."
+          ]
+        },
+        {
+          "name": "X-Lombo",
+          "description": "Pão, hamburguer, lombo defumado, bacon, queijo, presunto, milho, batata palha, maionese.",
+          "imagePath": "./assets/x-lombo.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1600,
+          "legacyCartPriceInCents": 1600,
+          "priceInCents": 1600,
+          "legacyCartName": "x-lombo",
+          "sourceLine": 430,
+          "reviewNotes": []
+        },
+        {
+          "name": "X-Calabresa",
+          "description": "Pão, hamburguer, calabresa fatiada, queijo, ovo, milho e salada.",
+          "imagePath": "./assets/x-calabresa.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1600,
+          "legacyCartPriceInCents": 1600,
+          "priceInCents": 1600,
+          "legacyCartName": "X-Calabresa",
+          "sourceLine": 455,
+          "reviewNotes": []
+        },
+        {
+          "name": "X-Tudo",
+          "description": "Pão, hamburguer, hamburguer de frango, ovo, bacon, queijo, presunto, milho, batata palha, maionese e salada.",
+          "imagePath": "./assets/x-tudo.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1800,
+          "legacyCartPriceInCents": 1800,
+          "priceInCents": 1800,
+          "legacyCartName": "X-Tudo",
+          "sourceLine": 480,
+          "reviewNotes": []
+        },
+        {
+          "name": "X-Filé",
+          "description": "Pão, bife de filé, queijo, ovo, bacon, milho, batata palha, maionese e salada.",
+          "imagePath": "./assets/x-filé.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1800,
+          "legacyCartPriceInCents": 1800,
+          "priceInCents": 1800,
+          "legacyCartName": "X-Filé",
+          "sourceLine": 505,
+          "reviewNotes": []
+        },
+        {
+          "name": "X-Picanha",
+          "description": "Pão, hamburguer de picanha 120g, cheddar, ovo, bacon e salada.",
+          "imagePath": "./assets/x-picanha.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1600,
+          "legacyCartPriceInCents": 1600,
+          "priceInCents": 1600,
+          "legacyCartName": "X-Picanha",
+          "sourceLine": 529,
+          "reviewNotes": []
+        },
+        {
+          "name": "X-Picanha Especial",
+          "description": "Pão, hamburguer de picanha 120g, 2 fatias queijos, presunto, ovo e salada.",
+          "imagePath": "./assets/x-picanha-especial.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1600,
+          "legacyCartPriceInCents": 1600,
+          "priceInCents": 1600,
+          "legacyCartName": "X-Picanha-Especial",
+          "sourceLine": 554,
+          "reviewNotes": []
+        },
+        {
+          "name": "Framburguer",
+          "description": "Pão, hamburguer de frango, queijo, ovo, batata palha, maionese e salada.",
+          "imagePath": "./assets/framburguer.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1500,
+          "legacyCartPriceInCents": 1500,
+          "priceInCents": 1500,
+          "legacyCartName": "Framburguer",
+          "sourceLine": 579,
+          "reviewNotes": []
+        },
+        {
+          "name": "Framburguer Especial",
+          "description": "Pão, hamburguer de frango, queijo, bacon, ovo, presunto, milho batata palha, maionese.",
+          "imagePath": "./assets/framburguer-especial.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1600,
+          "legacyCartPriceInCents": 1600,
+          "priceInCents": 1600,
+          "legacyCartName": "Framburguer-Especial",
+          "sourceLine": 604,
+          "reviewNotes": []
+        },
+        {
+          "name": "Big Frango",
+          "description": "Pão, filé de frango, catupiry, milho, ovo, maionese e salada.",
+          "imagePath": "./assets/big-frango.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1600,
+          "legacyCartPriceInCents": 1600,
+          "priceInCents": 1600,
+          "legacyCartName": "Big-Frango",
+          "sourceLine": 628,
+          "reviewNotes": []
+        },
+        {
+          "name": "Frango Desfiado",
+          "description": "Pão, frango desfiado, queijo, ovo, presunto, bacon, milho, batata palha e maionese.",
+          "imagePath": "./assets/frango-desfiado.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1650,
+          "legacyCartPriceInCents": 1650,
+          "priceInCents": 1650,
+          "legacyCartName": "frango-desfiado",
+          "sourceLine": 653,
+          "reviewNotes": []
+        },
+        {
+          "name": "Frangão",
+          "description": "Pão, 2 hamburguers de frango, queijo, ovo, bacon, milho, batata palha, maionese e salada.",
+          "imagePath": "./assets/frangão.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1750,
+          "legacyCartPriceInCents": 1750,
+          "priceInCents": 1750,
+          "legacyCartName": "frangão",
+          "sourceLine": 678,
+          "reviewNotes": []
+        },
+        {
+          "name": "Frango com catupiry",
+          "description": "Pão, frango desfiado, bacon, catupiry, ovo, milho, batata palha e maionese.",
+          "imagePath": "./assets/frango-com-catupiry.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1800,
+          "legacyCartPriceInCents": 1800,
+          "priceInCents": 1800,
+          "legacyCartName": "frango-com-catupiry",
+          "sourceLine": 703,
+          "reviewNotes": []
+        },
+        {
+          "name": "Filé com Catupiry",
+          "description": "Pão, bife de filé, bacon, ovo, catupiry, milho, batata palha e maionese.",
+          "imagePath": "./assets/filé-com-catupiry.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1900,
+          "legacyCartPriceInCents": 1900,
+          "priceInCents": 1900,
+          "legacyCartName": "filé-com-catupiry",
+          "sourceLine": 728,
+          "reviewNotes": []
+        },
+        {
+          "name": "Ceará Burguer",
+          "description": "Pão, hamburguer de frango, bacon, queijo, ovo, milho, batata palha, maionese e salada.",
+          "imagePath": "./assets/ceará-burguer.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1550,
+          "legacyCartPriceInCents": 1550,
+          "priceInCents": 1550,
+          "legacyCartName": "Ceará Burguer",
+          "sourceLine": 753,
+          "reviewNotes": []
+        },
+        {
+          "name": "Laçador",
+          "description": "Pão, hamburguer, bacon, presunto, queijo, ovo, milho, batata palha, maionese e salada.",
+          "imagePath": "./assets/laçador.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1600,
+          "legacyCartPriceInCents": 1600,
+          "priceInCents": 1600,
+          "legacyCartName": "Laçador",
+          "sourceLine": 778,
+          "reviewNotes": []
+        },
+        {
+          "name": "Ceará Burguer 3 em 1",
+          "description": "Pão, 3 hamburguer, 2 queijos, maionese e salada.",
+          "imagePath": "./assets/ceara-buruger-3-em-1.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1600,
+          "legacyCartPriceInCents": 1600,
+          "priceInCents": 1600,
+          "legacyCartName": "Ceará-burguer-3-em-1",
+          "sourceLine": 802,
+          "reviewNotes": []
+        },
+        {
+          "name": "Ceará Burguer 4x4",
+          "description": "Pão, 2 hamburguers, 2 hamburguers de frango, 2 queijos, bacon, ovo e maionese.",
+          "imagePath": "./assets/ceara-burguer-4x4.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1900,
+          "legacyCartPriceInCents": 1900,
+          "priceInCents": 1900,
+          "legacyCartName": "Ceará-burguer-4x4",
+          "sourceLine": 827,
+          "reviewNotes": []
+        },
+        {
+          "name": "Ceará Burguer Vegetariano",
+          "description": "Pão, queijo, ovo, banana, cebola, catupiry, milho, batata palha, maionese e salada.",
+          "imagePath": "./assets/vegetariano.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1800,
+          "legacyCartPriceInCents": 1800,
+          "priceInCents": 1800,
+          "legacyCartName": "Ceará-burguer-vegetariano",
+          "sourceLine": 852,
+          "reviewNotes": []
+        },
+        {
+          "name": "Ceará Burguer Duplo Picanha",
+          "description": "Pão, 2 hamburgueres de picanha 120g, queijo, ovo, bacon, milho, batata palha, maionese e salada.",
+          "imagePath": "./assets/duplo-picanha.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 2300,
+          "legacyCartPriceInCents": 2300,
+          "priceInCents": 2300,
+          "legacyCartName": "Ceará-burguer-duplo-picanha",
+          "sourceLine": 877,
+          "reviewNotes": []
+        }
+      ]
+    },
+    {
+      "name": "Creme de Açaí",
+      "products": [
+        {
+          "name": "CearAçaí 500ml",
+          "description": "Banana, leite em pó, granola e açaí.",
+          "imagePath": "./assets/creme-cearacai-500ml.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1400,
+          "legacyCartPriceInCents": 1400,
+          "priceInCents": 1400,
+          "legacyCartName": "Cearaçaí 500ml",
+          "sourceLine": 911,
+          "reviewNotes": []
+        },
+        {
+          "name": "CearAçaí Casado 500ml",
+          "description": "Açaí, creme de cupuaçu, leite em pó, leite condesado.",
+          "imagePath": "./assets/creme-acai-casado.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 2200,
+          "legacyCartPriceInCents": 2200,
+          "priceInCents": 2200,
+          "legacyCartName": "Cearaçai Casado 500ml",
+          "sourceLine": 936,
+          "reviewNotes": []
+        },
+        {
+          "name": "CearAçaí Ovomaltine 500ml",
+          "description": "Açaí, ovomaltine, morango e chantilly.",
+          "imagePath": "./assets/creme-acai-ovomaltine-calda-morango.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 2300,
+          "legacyCartPriceInCents": 2300,
+          "priceInCents": 2300,
+          "legacyCartName": "Cearaçai Ovomaltine 500ml",
+          "sourceLine": 959,
+          "reviewNotes": []
+        },
+        {
+          "name": "CearAçaí Kids 500ml",
+          "description": "Açaí, leite em pó, MM e chantilly.",
+          "imagePath": "./assets/creme-acai-kids.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 2390,
+          "legacyCartPriceInCents": 2390,
+          "priceInCents": 2390,
+          "legacyCartName": "Cearaçai Kids 500ml",
+          "sourceLine": 982,
+          "reviewNotes": []
+        },
+        {
+          "name": "CearAçaí Sensação 500ml",
+          "description": "Açaí, morango, raspa de chocolate e leite em pó.",
+          "imagePath": "./assets/creme-sensacao.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 2200,
+          "legacyCartPriceInCents": 2200,
+          "priceInCents": 2200,
+          "legacyCartName": "Cearaçai Sensação 500ml",
+          "sourceLine": 1007,
+          "reviewNotes": []
+        },
+        {
+          "name": "CearAçaí Salada de Frutas 500ml",
+          "description": "Açaí, morango, raspa de chocolate e leite em pó.",
+          "imagePath": "./assets/creme-acai-salada-de-frutas.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 2300,
+          "legacyCartPriceInCents": 2300,
+          "priceInCents": 2300,
+          "legacyCartName": "Cearaçai Salada De Frutas 500ml",
+          "sourceLine": 1032,
+          "reviewNotes": []
+        },
+        {
+          "name": "CearAçaí Biz 500ml",
+          "description": "Açaí, chantilly, biz e morango.",
+          "imagePath": "./assets/creme-acai-bis.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 2390,
+          "legacyCartPriceInCents": 2390,
+          "priceInCents": 2390,
+          "legacyCartName": "Cearaçai Biz 500ml",
+          "sourceLine": 1055,
+          "reviewNotes": []
+        },
+        {
+          "name": "Creme de Morango 500ml",
+          "description": "Morango e leite condesado.",
+          "imagePath": "./assets/creme-morango.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 2490,
+          "legacyCartPriceInCents": 2490,
+          "priceInCents": 2490,
+          "legacyCartName": "Creme de Morango 500ml",
+          "sourceLine": 1078,
+          "reviewNotes": []
+        },
+        {
+          "name": "Creme de Cupuaçu 500ml",
+          "description": "Cupuaçu e leite condesado.",
+          "imagePath": "./assets/crme-cupuaçu.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 2590,
+          "legacyCartPriceInCents": 2590,
+          "priceInCents": 2590,
+          "legacyCartName": "Creme de Cupuaçu 500ml",
+          "sourceLine": 1101,
+          "reviewNotes": []
+        },
+        {
+          "name": "CearAçaí Super 500ml",
+          "description": "Açaí, morango, nutella, leite em pó e 1 bola de sorvete.",
+          "imagePath": "./assets/creme-acai-super-nutella.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 2990,
+          "legacyCartPriceInCents": 2990,
+          "priceInCents": 2990,
+          "legacyCartName": "Cearaçai Super 500ml",
+          "sourceLine": 1126,
+          "reviewNotes": []
+        }
+      ]
+    },
+    {
+      "name": "Vitaminas",
+      "products": [
+        {
+          "name": "Vitamina de Açaí 300ml",
+          "description": "Vitamina de açaí com banana e leite em pó.",
+          "imagePath": "./assets/vitamina de açai.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 600,
+          "legacyCartPriceInCents": 600,
+          "priceInCents": 600,
+          "legacyCartName": "Vitamina de Açaí 300ml",
+          "sourceLine": 1156,
+          "reviewNotes": []
+        },
+        {
+          "name": "Vitamina de Açaí 400ml",
+          "description": "Vitamina de açaí com banana e leite em pó.",
+          "imagePath": "./assets/vitamina de açai.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 700,
+          "legacyCartPriceInCents": 700,
+          "priceInCents": 700,
+          "legacyCartName": "Vitamina de Açaí 400ml",
+          "sourceLine": 1178,
+          "reviewNotes": []
+        },
+        {
+          "name": "Vitamina de Açaí 500ml",
+          "description": "Vitamina de açaí com banana e leite em pó.",
+          "imagePath": "./assets/vitamina de açai.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 800,
+          "legacyCartPriceInCents": 800,
+          "priceInCents": 800,
+          "legacyCartName": "Vitamina de Açaí 500ml",
+          "sourceLine": 1200,
+          "reviewNotes": []
+        },
+        {
+          "name": "Vitamina de Açaí 700ml",
+          "description": "Vitamina de açaí com banana e leite em pó.",
+          "imagePath": "./assets/vitamina de açai.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1100,
+          "legacyCartPriceInCents": 1100,
+          "priceInCents": 1100,
+          "legacyCartName": "Vitamina de Açaí 700ml",
+          "sourceLine": 1222,
+          "reviewNotes": []
+        }
+      ]
+    },
+    {
+      "name": "Milk Shake",
+      "products": [
+        {
+          "name": "Milk Shake 300ml",
+          "description": null,
+          "imagePath": "./assets/milshake.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 700,
+          "legacyCartPriceInCents": 700,
+          "priceInCents": 700,
+          "legacyCartName": "Milk Shake 300ml",
+          "sourceLine": 1250,
+          "reviewNotes": [
+            "Descrição não informada no HTML original."
+          ]
+        },
+        {
+          "name": "Milk Shake 400ml",
+          "description": null,
+          "imagePath": "./assets/milshake.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 800,
+          "legacyCartPriceInCents": 800,
+          "priceInCents": 800,
+          "legacyCartName": "Milk Shake 400ml",
+          "sourceLine": 1271,
+          "reviewNotes": [
+            "Descrição não informada no HTML original."
+          ]
+        },
+        {
+          "name": "Milk Shake 500ml",
+          "description": null,
+          "imagePath": "./assets/milshake.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 900,
+          "legacyCartPriceInCents": 900,
+          "priceInCents": 900,
+          "legacyCartName": "Milk Shake 500ml",
+          "sourceLine": 1292,
+          "reviewNotes": [
+            "Descrição não informada no HTML original."
+          ]
+        },
+        {
+          "name": "Milk Shake 700ml",
+          "description": null,
+          "imagePath": "./assets/milshake.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1300,
+          "legacyCartPriceInCents": 1300,
+          "priceInCents": 1300,
+          "legacyCartName": "Milk Shake 700ml",
+          "sourceLine": 1313,
+          "reviewNotes": [
+            "Descrição não informada no HTML original."
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Açaí com Laranja",
+      "products": [
+        {
+          "name": "Açaí com Laranja 300ml",
+          "description": "Vitamina de açaí com laranja.",
+          "imagePath": "./assets/açaí-com-laranja.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 800,
+          "legacyCartPriceInCents": 800,
+          "priceInCents": 800,
+          "legacyCartName": "Açaí com Laranja 300ml",
+          "sourceLine": 1342,
+          "reviewNotes": []
+        },
+        {
+          "name": "Açaí com Laranja 400ml",
+          "description": "Vitamina de açaí com laranja.",
+          "imagePath": "./assets/vitamaina-açai-laranja.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 900,
+          "legacyCartPriceInCents": 900,
+          "priceInCents": 900,
+          "legacyCartName": "Açaí com Laranja 400ml",
+          "sourceLine": 1364,
+          "reviewNotes": []
+        },
+        {
+          "name": "Açaí com Laranja 500ml",
+          "description": "Vitamina de açaí com laranja.",
+          "imagePath": "./assets/açaí-com-laranja.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1000,
+          "legacyCartPriceInCents": 1000,
+          "priceInCents": 1000,
+          "legacyCartName": "Açaí com Laranja 500ml",
+          "sourceLine": 1386,
+          "reviewNotes": []
+        },
+        {
+          "name": "Açaí com Laranja 700ml",
+          "description": "Vitamina de açaí com laranja.",
+          "imagePath": "./assets/vitamaina-açai-laranja.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1300,
+          "legacyCartPriceInCents": 1300,
+          "priceInCents": 1300,
+          "legacyCartName": "Açaí com Laranja 700ml",
+          "sourceLine": 1408,
+          "reviewNotes": []
+        }
+      ]
+    },
+    {
+      "name": "Massas",
+      "products": [
+        {
+          "name": "Espaguete a Bolonhesa Peq",
+          "description": "Macarrão, molho a bolonhesa e queijo.",
+          "imagePath": "./assets/espaguete-a-bolonhesa-peq.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1700,
+          "legacyCartPriceInCents": 1700,
+          "priceInCents": 1700,
+          "legacyCartName": "Espaguete a Bolonhesa Pequeno",
+          "sourceLine": 1439,
+          "reviewNotes": []
+        },
+        {
+          "name": "Espaguete a Bolonhesa Grd",
+          "description": "Macarrão, molho a bolonhesa e queijo.",
+          "imagePath": "./assets/espaguete-a-bolonhesa-grd.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 2100,
+          "legacyCartPriceInCents": 2100,
+          "priceInCents": 2100,
+          "legacyCartName": "Espaguete a Bolonhesa Grande",
+          "sourceLine": 1462,
+          "reviewNotes": []
+        },
+        {
+          "name": "Espaguete na Chapa Peq",
+          "description": "Macarrão, molho shoyu, molho de alho, vinagrete, bacon e frango desfiado.",
+          "imagePath": "./assets/espaguete-na-chapa-peq.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1500,
+          "legacyCartPriceInCents": 1500,
+          "priceInCents": 1500,
+          "legacyCartName": "Espaguete na Chapa Pequeno",
+          "sourceLine": 1488,
+          "reviewNotes": []
+        },
+        {
+          "name": "Espaguete na Chapa Grd",
+          "description": "Macarrão, molho shoyu, molho de alho, vinagrete, bacon e frango desfiado.",
+          "imagePath": "./assets/espaguete-na-chapa-grd.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1900,
+          "legacyCartPriceInCents": 1900,
+          "priceInCents": 1900,
+          "legacyCartName": "Espaguete na Chapa Grande",
+          "sourceLine": 1514,
+          "reviewNotes": []
+        },
+        {
+          "name": "Big Espaguete na Chapa",
+          "description": "Macarrão, molho shoyu, molho de alho, vinagrete, bacon e frango desfiado, presunto, queijo e calabresa.",
+          "imagePath": "./assets/big-espaguete-na-chapa.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 2500,
+          "legacyCartPriceInCents": 2500,
+          "priceInCents": 2500,
+          "legacyCartName": "Big Espaguete na Chapa",
+          "sourceLine": 1540,
+          "reviewNotes": []
+        }
+      ]
+    },
+    {
+      "name": "Omeletes",
+      "products": [
+        {
+          "name": "Omelete Especial",
+          "description": "Ovo, bacon, queijo, presunto, frango desfiado, batata palha, salada, cheddar, catupiry, milho.",
+          "imagePath": "./assets/omelete-especial.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 2400,
+          "legacyCartPriceInCents": 2400,
+          "priceInCents": 2400,
+          "legacyCartName": "omelete-especial",
+          "sourceLine": 1574,
+          "reviewNotes": []
+        },
+        {
+          "name": "Omelete",
+          "description": "Ovo, queijo, bacon, presunto, frango desfiado, batata, milho e salada.",
+          "imagePath": "./assets/omelete.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 2000,
+          "legacyCartPriceInCents": 2000,
+          "priceInCents": 2000,
+          "legacyCartName": "omelete",
+          "sourceLine": 1600,
+          "reviewNotes": []
+        },
+        {
+          "name": "Omelete com Cheddar",
+          "description": "Ovo, bacon, queijo, presunto, frango desfiado, batata, milho, salada e cheddar.",
+          "imagePath": "./assets/omelete-com-cheddar.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 2200,
+          "legacyCartPriceInCents": 2200,
+          "priceInCents": 2200,
+          "legacyCartName": "omelete-com-cheddar",
+          "sourceLine": 1626,
+          "reviewNotes": []
+        },
+        {
+          "name": "Omelete com catupiry",
+          "description": "Ovo, bacon, queijo, presunto, frango desfiado, batata, milho, salada e catupiry.",
+          "imagePath": "./assets/omelete-com-catupiry.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 2200,
+          "legacyCartPriceInCents": 2200,
+          "priceInCents": 2200,
+          "legacyCartName": "omelete-com-catupiry",
+          "sourceLine": 1652,
+          "reviewNotes": []
+        },
+        {
+          "name": "Omelete Tropical",
+          "description": "Ovo, queijo milho, catupiry, banana e salada.",
+          "imagePath": "./assets/omelete-tropical.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1900,
+          "legacyCartPriceInCents": 1900,
+          "priceInCents": 1900,
+          "legacyCartName": "omelete-tropical",
+          "sourceLine": 1675,
+          "reviewNotes": []
+        }
+      ]
+    },
+    {
+      "name": "Porções",
+      "products": [
+        {
+          "name": "Fritas 400gr",
+          "description": "Porção deliciosa de batata frita.",
+          "imagePath": "./assets/fritas-400gr.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 2000,
+          "legacyCartPriceInCents": 2000,
+          "priceInCents": 2000,
+          "legacyCartName": "fritas",
+          "sourceLine": 1706,
+          "reviewNotes": []
+        },
+        {
+          "name": "Fritas com Queijo 400gr",
+          "description": "Porção deliciosa de batata frita com queijo.",
+          "imagePath": "./assets/fritas-com-queijo.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 2400,
+          "legacyCartPriceInCents": 2400,
+          "priceInCents": 2400,
+          "legacyCartName": "fritas-com-queijo",
+          "sourceLine": 1729,
+          "reviewNotes": []
+        },
+        {
+          "name": "Fritas com Queijo e Bacon 400gr",
+          "description": "Porção deliciosa de batata frita com queijo e bacon.",
+          "imagePath": "./assets/fritas-bacon-cheddar.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 2700,
+          "legacyCartPriceInCents": 2700,
+          "priceInCents": 2700,
+          "legacyCartName": "fritas-com-queijo-e-bacon",
+          "sourceLine": 1754,
+          "reviewNotes": []
+        }
+      ]
+    },
+    {
+      "name": "Bebidas",
+      "products": [
+        {
+          "name": "Coca-cola lt 350ml",
+          "description": "Coca-cola geladinha.",
+          "imagePath": "./assets/refri-1.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 600,
+          "legacyCartPriceInCents": 600,
+          "priceInCents": 600,
+          "legacyCartName": "coca-cola-lata",
+          "sourceLine": 1785,
+          "reviewNotes": []
+        },
+        {
+          "name": "Guaraná-Antartica lt 350ml",
+          "description": "Guaraná-Antartica Geladinho.",
+          "imagePath": "./assets/refri-2.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 600,
+          "legacyCartPriceInCents": 600,
+          "priceInCents": 600,
+          "legacyCartName": "guarana-lata",
+          "sourceLine": 1808,
+          "reviewNotes": []
+        },
+        {
+          "name": "Schweppes 350ml",
+          "description": "Schweppes 350ml.",
+          "imagePath": "./assets/schweppes-350ml.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 600,
+          "legacyCartPriceInCents": 600,
+          "priceInCents": 600,
+          "legacyCartName": "Schweppes 350ml",
+          "sourceLine": 1831,
+          "reviewNotes": []
+        },
+        {
+          "name": "Heineken Latão 473ml",
+          "description": "Cerveja Latão geladinha.",
+          "imagePath": "./assets/heneken-latao.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 900,
+          "legacyCartPriceInCents": 900,
+          "priceInCents": 900,
+          "legacyCartName": "Cerveja-Latão",
+          "sourceLine": 1854,
+          "reviewNotes": []
+        },
+        {
+          "name": "Brahama Latão 473ml",
+          "description": "Brahma latão geladinha.",
+          "imagePath": "./assets/brahama latão.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 650,
+          "legacyCartPriceInCents": 650,
+          "priceInCents": 650,
+          "legacyCartName": "Brahma Latão",
+          "sourceLine": 1894,
+          "reviewNotes": []
+        },
+        {
+          "name": "Kaiser Latão 473ml",
+          "description": "Kaiser geladinha.",
+          "imagePath": "./assets/kaiser latão.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 500,
+          "legacyCartPriceInCents": 500,
+          "priceInCents": 500,
+          "legacyCartName": "kaiser latão",
+          "sourceLine": 1917,
+          "reviewNotes": []
+        },
+        {
+          "name": "Skol Latão 473ml",
+          "description": "Skol geladinha.",
+          "imagePath": "./assets/skol latão.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 650,
+          "legacyCartPriceInCents": 650,
+          "priceInCents": 650,
+          "legacyCartName": "skol latão",
+          "sourceLine": 1940,
+          "reviewNotes": []
+        },
+        {
+          "name": "Água 500ml",
+          "description": "Água gelada 500ml.",
+          "imagePath": "./assets/agua-500ml.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 250,
+          "legacyCartPriceInCents": 250,
+          "priceInCents": 250,
+          "legacyCartName": "Água 500ml",
+          "sourceLine": 1963,
+          "reviewNotes": []
+        },
+        {
+          "name": "Água com Gás 500ml",
+          "description": "Água Gelada com Gás 500ml.",
+          "imagePath": "./assets/agua-500ml.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 350,
+          "legacyCartPriceInCents": 350,
+          "priceInCents": 350,
+          "legacyCartName": "Água com Gás 500ml",
+          "sourceLine": 1986,
+          "reviewNotes": []
+        },
+        {
+          "name": "H2O 500ml",
+          "description": "H2O 500ml.",
+          "imagePath": "./assets/h2o-500ml.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 800,
+          "legacyCartPriceInCents": 800,
+          "priceInCents": 800,
+          "legacyCartName": "H2O 500ml",
+          "sourceLine": 2009,
+          "reviewNotes": []
+        },
+        {
+          "name": "Água Tônica Lata",
+          "description": "Água Tônica Lata.",
+          "imagePath": "./assets/agua-tonica.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 500,
+          "legacyCartPriceInCents": 500,
+          "priceInCents": 500,
+          "legacyCartName": "Água Tônica Lata",
+          "sourceLine": 2032,
+          "reviewNotes": []
+        },
+        {
+          "name": "Energético Red Bull 250ml",
+          "description": "Energético Red Bull.",
+          "imagePath": "./assets/redbull.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1200,
+          "legacyCartPriceInCents": 1200,
+          "priceInCents": 1200,
+          "legacyCartName": "Energético Red Bull",
+          "sourceLine": 2055,
+          "reviewNotes": []
+        },
+        {
+          "name": "Monster 473ml",
+          "description": "Monster 473ml.",
+          "imagePath": "./assets/monster.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1200,
+          "legacyCartPriceInCents": 1200,
+          "priceInCents": 1200,
+          "legacyCartName": "Monster 473ml",
+          "sourceLine": 2078,
+          "reviewNotes": []
+        },
+        {
+          "name": "Gatorade 500ml",
+          "description": "Gatorade 500ml.",
+          "imagePath": "./assets/gatorade.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 800,
+          "legacyCartPriceInCents": 800,
+          "priceInCents": 800,
+          "legacyCartName": "Gatorade 500ml",
+          "sourceLine": 2101,
+          "reviewNotes": []
+        },
+        {
+          "name": "Refri Sabores 200ml",
+          "description": "Refri Sabores 200ml.",
+          "imagePath": "./assets/refir-200ml.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 300,
+          "legacyCartPriceInCents": 300,
+          "priceInCents": 300,
+          "legacyCartName": "Refri Sabores 200ml",
+          "sourceLine": 2124,
+          "reviewNotes": []
+        },
+        {
+          "name": "Mate Couro 1L",
+          "description": "Mate Couro 1L.",
+          "imagePath": "./assets/mate-couro-1l.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 800,
+          "legacyCartPriceInCents": 800,
+          "priceInCents": 800,
+          "legacyCartName": "Mate Couro 1L",
+          "sourceLine": 2147,
+          "reviewNotes": []
+        },
+        {
+          "name": "Coca Cola 2L",
+          "description": "Coca Cola 2L.",
+          "imagePath": "./assets/coca-cola 2l.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1500,
+          "legacyCartPriceInCents": 1500,
+          "priceInCents": 1500,
+          "legacyCartName": "Coca Cola 2L",
+          "sourceLine": 2170,
+          "reviewNotes": []
+        },
+        {
+          "name": "Coca Cola 1L",
+          "description": "Coca Cola 1L.",
+          "imagePath": "./assets/coca-cola 2l.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1000,
+          "legacyCartPriceInCents": 1000,
+          "priceInCents": 1000,
+          "legacyCartName": "Coca Cola 1L",
+          "sourceLine": 2193,
+          "reviewNotes": []
+        },
+        {
+          "name": "Guaraná Antártica 2L",
+          "description": "Guaraná Antártica 2L.",
+          "imagePath": "./assets/guaraná antartica.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1200,
+          "legacyCartPriceInCents": 1200,
+          "priceInCents": 1200,
+          "legacyCartName": "Guaraná Antártica 2L",
+          "sourceLine": 2216,
+          "reviewNotes": []
+        },
+        {
+          "name": "Fanta laranja 2L",
+          "description": "Fanta laranja 2L.",
+          "imagePath": "./assets/fanta laranja.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1000,
+          "legacyCartPriceInCents": 1000,
+          "priceInCents": 1000,
+          "legacyCartName": "Fanta Laranja 2L",
+          "sourceLine": 2239,
+          "reviewNotes": []
+        },
+        {
+          "name": "Sukita Laranja 2L",
+          "description": "Sukita 2L.",
+          "imagePath": "./assets/sukita laranja.png",
+          "imageDisclaimer": "Imagem meramente ilustrativa.",
+          "displayPriceInCents": 1000,
+          "legacyCartPriceInCents": 1100,
+          "priceInCents": null,
+          "legacyCartName": "Fanta Laranja 2L",
+          "sourceLine": 2262,
+          "reviewNotes": [
+            "Preço exibido diverge do preço utilizado pelo carrinho antigo.",
+            "Identificador do carrinho antigo aponta para Fanta Laranja 2L."
+          ]
+        }
+      ]
+    }
+  ]
+}
