@@ -11,6 +11,8 @@ import {
   Prisma,
 } from "@prisma/client";
 
+import { assertPendingTransparentCommission } from "@/lib/commission-recognition";
+import { getSandboxOAuthConfig } from "@/lib/mercado-pago-oauth-flow";
 import { db } from "@/lib/prisma";
 
 const BLOCKING_PAYMENT_STATUSES: PaymentStatus[] = [
@@ -40,6 +42,11 @@ const paymentSelect = {
   providerOrderId: true,
   providerPaymentId: true,
   expiresAt: true,
+  splitConnectionId: true,
+  splitApplicationId: true,
+  splitSellerUserId: true,
+  splitEnvironment: true,
+  splitFeeInCents: true,
 } satisfies Prisma.PaymentSelect;
 
 type ReservedPayment = Prisma.PaymentGetPayload<{
@@ -54,7 +61,46 @@ interface ReservePaymentResult {
 export async function reservePayment(
   input: ReservePaymentInput,
 ): Promise<ReservePaymentResult> {
+  return reservePaymentForIntegration(
+    input,
+    PaymentIntegration.CHECKOUT_TRANSPARENT,
+  );
+}
+
+export async function reserveSplitPayment(
+  input: ReservePaymentInput,
+): Promise<ReservePaymentResult> {
+  return reservePaymentForIntegration(
+    input,
+    PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT,
+  );
+}
+
+async function reservePaymentForIntegration(
+  input: ReservePaymentInput,
+  integration:
+    | "CHECKOUT_TRANSPARENT"
+    | "CHECKOUT_TRANSPARENT_SPLIT",
+): Promise<ReservePaymentResult> {
   const { slug, token, method } = input;
+
+  const isSplit =
+    integration === PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT;
+
+  if (
+    isSplit &&
+    process.env.MP_SPLIT_PAYMENTS_ENABLED !== "true"
+  ) {
+    throw new Error("Pagamentos Split desativados.");
+  }
+
+  const splitConfig = isSplit
+    ? getSandboxOAuthConfig()
+    : null;
+
+  if (splitConfig && slug !== splitConfig.restaurantSlug) {
+    throw new Error("Restaurante Split nao autorizado.");
+  }
 
   // Validação dos dados de entrada.
 
@@ -95,6 +141,12 @@ export async function reservePayment(
 
             select: {
               id: true,
+              restaurantId: true,
+              commission: {
+                select: {
+                  amountInCents: true,
+                },
+              },
               total: true,
               deliveryFee: true,
               consumptionMethod: true,
@@ -120,7 +172,7 @@ export async function reservePayment(
           // Bloqueio de integrações incompatíveis.
 
           if (
-            order.paymentIntegration !== PaymentIntegration.CHECKOUT_TRANSPARENT
+            order.paymentIntegration !== integration
           ) {
             throw new Error(
               "Este pedido não pertence ao Checkout Transparente.",
@@ -213,6 +265,77 @@ export async function reservePayment(
             throw new Error("O valor do pedido apresenta divergências.");
           }
 
+          const commissionExpected =
+            await assertPendingTransparentCommission(
+              tx,
+              order.id,
+              method,
+              amountInCents,
+            );
+
+          let splitSnapshot: {
+            splitConnectionId: string;
+            splitApplicationId: string;
+            splitSellerUserId: string;
+            splitEnvironment: "TEST";
+            splitFeeInCents: number;
+          } | null = null;
+
+          if (splitConfig) {
+            const connection =
+              await tx.mercadoPagoConnection.findUnique({
+                where: {
+                  restaurantId_environment_applicationId: {
+                    restaurantId: order.restaurantId,
+                    environment: "TEST",
+                    applicationId: splitConfig.applicationId,
+                  },
+                },
+              });
+
+            if (
+              !connection ||
+              connection.status !== "CONNECTED" ||
+              connection.applicationId !== splitConfig.applicationId ||
+              connection.sellerUserId !== splitConfig.expectedSellerUserId ||
+              !connection.testPublicKey ||
+              !/^TEST-\S+$/.test(connection.testPublicKey) ||
+              !connection.accessTokenEncrypted ||
+              !connection.refreshTokenEncrypted ||
+              !connection.tokenExpiresAt ||
+              connection.refreshAttemptId ||
+              connection.refreshStartedAt ||
+              !connection.scopes.includes("read") ||
+              !connection.scopes.includes("write") ||
+              !connection.scopes.includes("offline_access") ||
+              connection.tokenExpiresAt.getTime() <=
+                Date.now() + 5 * 60 * 1000
+            ) {
+              throw new Error("Conexao Split indisponivel.");
+            }
+
+            const fee = commissionExpected
+              ? order.commission?.amountInCents
+              : 0;
+
+            if (
+              typeof fee !== "number" ||
+              !Number.isSafeInteger(fee) ||
+              fee < 0 ||
+              fee >= amountInCents
+            ) {
+              throw new Error("Comissao Split inconsistente.");
+            }
+
+            splitSnapshot = {
+              splitConnectionId: connection.id,
+              splitApplicationId: connection.applicationId,
+              splitSellerUserId: connection.sellerUserId,
+              splitEnvironment: "TEST",
+              splitFeeInCents: fee,
+            };
+          }
+
           // Recuperação de uma tentativa bloqueante existente.
 
           const existingPayment = await tx.payment.findFirst({
@@ -230,7 +353,17 @@ export async function reservePayment(
             if (
               existingPayment.method !== method ||
               existingPayment.amountInCents !== amountInCents ||
-              existingPayment.currency !== "BRL"
+              existingPayment.currency !== "BRL" ||
+              existingPayment.splitConnectionId !==
+                (splitSnapshot?.splitConnectionId ?? null) ||
+              existingPayment.splitApplicationId !==
+                (splitSnapshot?.splitApplicationId ?? null) ||
+              existingPayment.splitSellerUserId !==
+                (splitSnapshot?.splitSellerUserId ?? null) ||
+              existingPayment.splitEnvironment !==
+                (splitSnapshot?.splitEnvironment ?? null) ||
+              existingPayment.splitFeeInCents !==
+                (splitSnapshot?.splitFeeInCents ?? null)
             ) {
               throw new Error(
                 "A tentativa existente apresenta divergências financeiras.",
@@ -272,6 +405,7 @@ export async function reservePayment(
               amountInCents,
               currency: "BRL",
               idempotencyKey: randomUUID(),
+              ...(splitSnapshot ?? {}),
             },
 
             select: paymentSelect,

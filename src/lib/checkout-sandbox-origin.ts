@@ -7,7 +7,7 @@ export function isCheckoutSandboxOrigin(
     process.env.NODE_ENV !== "development" ||
     process.env.MP_ACCESS_TOKEN !== "disabled-for-sandbox" ||
     process.env.MP_TRANSPARENT_ENABLED !== "true" ||
-    process.env.NEXT_PUBLIC_APP_URL !== "http://127.0.0.1:3001"
+    process.env.NEXT_PUBLIC_APP_URL !== "http://127.0.0.1:3003"
   ) {
     return false;
   }
@@ -18,9 +18,9 @@ export function isCheckoutSandboxOrigin(
 
     if (
       database.hostname !==
-        "ep-soft-leaf-acsnan7l-pooler.sa-east-1.aws.neon.tech" ||
+        "ep-lucky-boat-b6kpz4yf-pooler.c-2.sa-east-1.aws.neon.tech" ||
       direct.hostname !==
-        "ep-soft-leaf-acsnan7l.sa-east-1.aws.neon.tech" ||
+        "ep-lucky-boat-b6kpz4yf.c-2.sa-east-1.aws.neon.tech" ||
       database.pathname !== "/neondb" ||
       direct.pathname !== "/neondb"
     ) {
@@ -32,11 +32,11 @@ export function isCheckoutSandboxOrigin(
     const requestOrigin = new URL(request.url).origin;
 
     return (
-      origin === "http://127.0.0.1:3001" &&
-      host === "127.0.0.1:3001" &&
+      origin === "http://127.0.0.1:3003" &&
+      host === "127.0.0.1:3003" &&
       (
-        requestOrigin === "http://localhost:3001" ||
-        requestOrigin === "http://127.0.0.1:3001"
+        requestOrigin === "http://localhost:3003" ||
+        requestOrigin === "http://127.0.0.1:3003"
       )
     );
   } catch {

@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { getSplitSellerCredential } from "@/lib/mercado-pago-split-connection";
 import { db } from "@/lib/prisma";
 
 import CardPayment from "./components/CardPayment";
@@ -70,6 +71,7 @@ export default async function PaymentPage({ params }: PaymentPageProps) {
 
       restaurant: {
         select: {
+          id: true,
           name: true,
         },
       },
@@ -94,10 +96,38 @@ export default async function PaymentPage({ params }: PaymentPageProps) {
     notFound();
   }
 
+  const isSplitCheckout =
+    order.paymentIntegration ===
+    PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT;
+
+  const paymentPublicKey = isSplitCheckout
+    ? process.env.MP_SPLIT_PAYMENTS_ENABLED === "true"
+      ? await getSplitSellerCredential(order.restaurant.id)
+          .then(credential => credential.publicKey)
+          .catch(() => null)
+      : null
+    : process.env.NEXT_PUBLIC_MP_TRANSPARENT_PUBLIC_KEY?.trim() || null;
+
   if (
-    order.paymentIntegration === PaymentIntegration.CHECKOUT_TRANSPARENT &&
-    (order.status === "REFUND_PENDING" || order.status === "CANCELED")
+    (
+      order.paymentIntegration === PaymentIntegration.CHECKOUT_TRANSPARENT ||
+      isSplitCheckout
+    ) &&
+    (
+      order.status === "REFUND_PENDING" ||
+      order.status === "CANCELED" ||
+      order.status === "PAYMENT_FAILED"
+    )
   ) {
+    const failedPayment =
+      order.status === "PAYMENT_FAILED"
+        ? await db.payment.findFirst({
+            where: { orderId: order.id },
+            orderBy: { createdAt: "desc" },
+            select: { status: true },
+          })
+        : null;
+
     const refunded = order.status === "CANCELED" && Boolean(
       await db.payment.findFirst({
         where: { orderId: order.id, status: "REFUNDED" },
@@ -111,7 +141,15 @@ export default async function PaymentPage({ params }: PaymentPageProps) {
           <h1 className="text-xl font-bold">
             {order.status === "REFUND_PENDING"
               ? "Estorno em verificação"
-              : "Pedido cancelado"}
+              : order.status === "PAYMENT_FAILED"
+                ? failedPayment?.status === "REJECTED"
+                  ? "Pagamento recusado"
+                  : failedPayment?.status === "EXPIRED"
+                    ? "Prazo do pagamento encerrado"
+                    : failedPayment?.status === "CANCELED"
+                      ? "Pagamento cancelado"
+                      : "Pagamento não concluído"
+                : "Pedido cancelado"}
           </h1>
           <p className="mt-2 text-sm text-gray-600">Pedido #{order.id}</p>
           <p className="mt-4 text-sm text-gray-700">
@@ -119,7 +157,9 @@ export default async function PaymentPage({ params }: PaymentPageProps) {
               ? "O Mercado Pago confirmou o estorno. O crédito seguirá o prazo do meio de pagamento."
               : order.status === "REFUND_PENDING"
                 ? "Aguarde a confirmação da devolução. Não faça outro pagamento."
-                : "Este pedido foi cancelado."}
+                : order.status === "PAYMENT_FAILED"
+                  ? "O pagamento não foi concluído. Não realize outra transferência para este pedido."
+                  : "Este pedido foi cancelado."}
           </p>
           {order.status === "REFUND_PENDING" && (
             <p className="mt-4 text-xs text-gray-500">
@@ -139,7 +179,8 @@ export default async function PaymentPage({ params }: PaymentPageProps) {
     order.paymentMethod === "PIX" || order.paymentMethod === "CARD";
 
   const isTransparentCheckout =
-    order.paymentIntegration === PaymentIntegration.CHECKOUT_TRANSPARENT;
+    order.paymentIntegration === PaymentIntegration.CHECKOUT_TRANSPARENT ||
+    isSplitCheckout;
 
   const hasLegacyCheckout =
     order.paymentIntegration === PaymentIntegration.CHECKOUT_PRO ||
@@ -249,6 +290,8 @@ export default async function PaymentPage({ params }: PaymentPageProps) {
           order.paymentMethod === "PIX" &&
           !hasLegacyCheckout ? (
             <PixPayment
+              key={order.id}
+              isSplit={isSplitCheckout}
               slug={slug}
               token={token}
               trackingUrl={trackingUrl}
@@ -257,6 +300,9 @@ export default async function PaymentPage({ params }: PaymentPageProps) {
           order.paymentMethod === "CARD" &&
           !hasLegacyCheckout ? (
             <CardPayment
+              key={order.id}
+              isSplit={isSplitCheckout}
+              publicKey={paymentPublicKey}
               slug={slug}
               token={token}
               trackingUrl={trackingUrl}

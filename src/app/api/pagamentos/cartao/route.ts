@@ -12,6 +12,11 @@ import {
 import { isCheckoutSandboxOrigin } from "@/lib/checkout-sandbox-origin";
 import { refreshPendingTransparentPayment } from "@/lib/payment-reconciliation";
 import { db } from "@/lib/prisma";
+import {
+  createSplitCheckoutPayment,
+  refreshPendingSplitCheckoutPayment,
+  SplitCheckoutPaymentError,
+} from "@/lib/split-checkout-payment";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -68,8 +73,12 @@ async function findCardOrder(
 
       paymentMethod: OrderPaymentMethod.CARD,
 
-      paymentIntegration:
-        PaymentIntegration.CHECKOUT_TRANSPARENT,
+      paymentIntegration: {
+        in: [
+          PaymentIntegration.CHECKOUT_TRANSPARENT,
+          PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT,
+        ],
+      },
 
       mercadoPagoPreferenceId: null,
       mercadoPagoPaymentId: null,
@@ -78,6 +87,7 @@ async function findCardOrder(
     select: {
       id: true,
       status: true,
+      paymentIntegration: true,
       total: true,
     },
   });
@@ -108,9 +118,17 @@ export async function GET(request: Request) {
 
     if (
       order.status === "PENDING" &&
-      await refreshPendingTransparentPayment(
-        order.id,
-        OrderPaymentMethod.CARD,
+      await (
+        order.paymentIntegration ===
+          PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT
+          ? refreshPendingSplitCheckoutPayment(
+              order.id,
+              "CARD",
+            )
+          : refreshPendingTransparentPayment(
+              order.id,
+              OrderPaymentMethod.CARD,
+            )
       )
     ) {
       order = await findCardOrder(slug, token);
@@ -149,6 +167,11 @@ export async function GET(request: Request) {
       canStartPayment:
         cardEnabled() &&
         order.status === "PENDING" &&
+        (
+          order.paymentIntegration !==
+            PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT ||
+          process.env.MP_SPLIT_PAYMENTS_ENABLED === "true"
+        ) &&
         !payment,
 
       payment,
@@ -251,7 +274,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const payment = await createCardPayment({
+    const input = {
       slug: body.slug,
       token: body.token,
       payerEmail: body.payerEmail,
@@ -259,7 +282,20 @@ export async function POST(request: Request) {
       paymentMethodId: body.paymentMethodId,
       paymentType: body.paymentType,
       installments: body.installments,
-    });
+    };
+
+    const payment =
+      order.paymentIntegration ===
+        PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT
+        ? (
+            await createSplitCheckoutPayment({
+              ...input,
+              method: "CARD",
+              identification: body.identification,
+              issuerId: body.issuerId,
+            })
+          ).payment
+        : await createCardPayment(input);
 
     return json(
       {
@@ -270,7 +306,10 @@ export async function POST(request: Request) {
       202,
     );
   } catch (error) {
-    if (error instanceof CardPaymentError) {
+    if (
+      error instanceof CardPaymentError ||
+      error instanceof SplitCheckoutPaymentError
+    ) {
       return json(
         { error: error.message },
         error.status,

@@ -23,10 +23,18 @@ export interface MercadoPagoOrderResponse {
   country_code?: string;
 
   transactions?: {
+    refunds?: Array<{
+      id?: string;
+      transaction_id?: string;
+      amount?: string;
+      status?: string;
+    }>;
+
     payments?: Array<{
       id?: string;
       amount?: string;
       paid_amount?: string;
+      refunded_amount?: string;
       status?: string;
       status_detail?: string;
       date_of_expiration?: string;
@@ -165,9 +173,9 @@ export function buildMercadoPagoPixPayer(email: string) {
 
   if (
     database.hostname !==
-      "ep-soft-leaf-acsnan7l-pooler.sa-east-1.aws.neon.tech" ||
+      "ep-lucky-boat-b6kpz4yf-pooler.c-2.sa-east-1.aws.neon.tech" ||
     direct.hostname !==
-      "ep-soft-leaf-acsnan7l.sa-east-1.aws.neon.tech" ||
+      "ep-lucky-boat-b6kpz4yf.c-2.sa-east-1.aws.neon.tech" ||
     database.pathname !== "/neondb" ||
     direct.pathname !== "/neondb"
   ) {
@@ -276,6 +284,93 @@ export async function getMercadoPagoTransparentOrder(
       method: "GET",
     },
   );
+}
+
+
+// Recupera o identificador externo sem emitir nova cobrança.
+export async function findMercadoPagoOrderByReference(
+  paymentId: string,
+  submissionStartedAt: Date,
+): Promise<string | null> {
+  if (!validateUuid(paymentId)) {
+    return null;
+  }
+
+  const started = submissionStartedAt.getTime();
+  const now = Date.now();
+
+  if (!Number.isFinite(started) || started > now) {
+    return null;
+  }
+
+  const url = new URL(ORDERS_API_URL);
+
+  url.searchParams.set(
+    "external_reference",
+    paymentId,
+  );
+
+  url.searchParams.set(
+    "begin_date",
+    new Date(started - 5 * 60 * 1000).toISOString(),
+  );
+
+  url.searchParams.set(
+    "end_date",
+    new Date(
+      Math.min(now, started + 24 * 60 * 60 * 1000)
+    ).toISOString(),
+  );
+
+  url.searchParams.set("page", "1");
+  url.searchParams.set("page_size", "2");
+
+  const response = await fetch(url, {
+    method: "GET",
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(10000),
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${getAccessToken()}`,
+    },
+  });
+
+  if (!response.ok) {
+    throw new MercadoPagoOrdersError(
+      "Consulta por referência indisponível.",
+      response.status,
+    );
+  }
+
+  const result = (await response.json()) as {
+    data?: MercadoPagoOrderResponse[];
+    paging?: { total?: number | string };
+  } | null;
+
+  if (
+    !result ||
+    !Array.isArray(result.data) ||
+    result.data.length !== 1 ||
+    (
+      result.paging?.total !== 1 &&
+      result.paging?.total !== "1"
+    )
+  ) {
+    return null;
+  }
+
+  const order = result.data[0];
+
+  if (
+    order?.external_reference !== paymentId ||
+    typeof order.id !== "string" ||
+    !/^[a-zA-Z0-9_-]{1,128}$/.test(order.id)
+  ) {
+    return null;
+  }
+
+  return order.id;
 }
 
 interface CreateCardInput {

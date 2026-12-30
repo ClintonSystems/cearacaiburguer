@@ -9,6 +9,7 @@ import {
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import {
   type FormEvent,
   useCallback,
@@ -18,6 +19,7 @@ import {
 } from "react";
 
 interface Props {
+  isSplit: boolean;
   slug: string;
   token: string;
   trackingUrl: string;
@@ -58,10 +60,12 @@ function formatCountdown(seconds: number) {
 }
 
 export default function PixPayment({
+  isSplit,
   slug,
   token,
   trackingUrl,
 }: Props) {
+  const router = useRouter();
   const submitLock = useRef(false);
   const queryLock = useRef(false);
 
@@ -69,6 +73,7 @@ export default function PixPayment({
     useState<PaymentState | null>(null);
 
   const [email, setEmail] = useState("");
+  const [documentNumber, setDocumentNumber] = useState("");
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState("");
@@ -77,6 +82,19 @@ export default function PixPayment({
   const [now, setNow] = useState(0);
 
   const payment = state?.payment ?? null;
+
+  const orderStatus = state?.orderStatus;
+
+  const terminalOrder =
+    orderStatus === "CANCELED" ||
+    orderStatus === "PAYMENT_FAILED" ||
+    orderStatus === "REFUND_PENDING";
+
+  useEffect(() => {
+    if (terminalOrder) {
+      router.refresh();
+    }
+  }, [router, terminalOrder, orderStatus]);
 
   const remainingSeconds = payment?.expiresAt
     ? Math.max(
@@ -205,6 +223,17 @@ export default function PixPayment({
       return;
     }
 
+    const digits = documentNumber.replace(/\D/g, "");
+
+    if (
+      isSplit &&
+      digits.length !== 11 &&
+      digits.length !== 14
+    ) {
+      setError("Informe o CPF ou CNPJ do pagador.");
+      return;
+    }
+
     submitLock.current = true;
     setLoading(true);
     setError("");
@@ -224,6 +253,14 @@ export default function PixPayment({
             slug,
             token,
             payerEmail,
+            ...(isSplit
+              ? {
+                  identification: {
+                    type: digits.length === 11 ? "CPF" : "CNPJ",
+                    number: digits,
+                  },
+                }
+              : {}),
           }),
 
           signal: AbortSignal.timeout(30000),
@@ -246,6 +283,7 @@ export default function PixPayment({
       });
 
       setEmail("");
+      setDocumentNumber("");
       setNow(Date.now());
     } catch (err) {
       setError(
@@ -278,6 +316,28 @@ export default function PixPayment({
         "Não foi possível copiar automaticamente. Selecione e copie o código Pix.",
       );
     }
+  }
+
+  if (terminalOrder) {
+    return (
+      <div
+        role="status"
+        className="rounded-xl border bg-gray-50 p-4 text-center text-sm"
+      >
+        <p className="font-semibold">
+          {orderStatus === "CANCELED"
+            ? "Pedido cancelado"
+            : orderStatus === "REFUND_PENDING"
+              ? "Estorno em verificação"
+              : "Pagamento não concluído"}
+        </p>
+
+        <p className="mt-2">
+          Atualizando a situação do pedido.
+          Não realize outro pagamento.
+        </p>
+      </div>
+    );
   }
 
   return (
@@ -345,6 +405,31 @@ export default function PixPayment({
               Necessário para processar seu pagamento.
             </span>
           </label>
+
+          {isSplit && (
+            <label className="block space-y-2">
+              <span className="text-sm font-semibold">
+                CPF ou CNPJ do pagador
+              </span>
+
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                value={documentNumber}
+                onChange={(event) =>
+                  setDocumentNumber(
+                    event.target.value.replace(/\D/g, "").slice(0, 14),
+                  )
+                }
+                required
+                maxLength={14}
+                disabled={loading}
+                placeholder="Somente numeros"
+                className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-green-600"
+              />
+            </label>
+          )}
 
           <button
             type="submit"

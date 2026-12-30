@@ -65,8 +65,8 @@ function requireEnabled() {
       const database = new URL(process.env.DATABASE_URL ?? "");
       const direct = new URL(process.env.DIRECT_URL ?? "");
       if (
-        database.hostname !== "ep-soft-leaf-acsnan7l-pooler.sa-east-1.aws.neon.tech" ||
-        direct.hostname !== "ep-soft-leaf-acsnan7l.sa-east-1.aws.neon.tech" ||
+        database.hostname !== "ep-lucky-boat-b6kpz4yf-pooler.c-2.sa-east-1.aws.neon.tech" ||
+        direct.hostname !== "ep-lucky-boat-b6kpz4yf.c-2.sa-east-1.aws.neon.tech" ||
         database.pathname !== "/neondb" ||
         direct.pathname !== "/neondb" ||
         process.env.MP_ACCESS_TOKEN !== "disabled-for-sandbox"

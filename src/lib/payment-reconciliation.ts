@@ -11,13 +11,17 @@ import {
 import { isValidCardInstallments } from "@/lib/card-installments";
 import {
   cancelPendingOrderCommission,
-  recognizeOrderCommission,
+  recognizeTransparentOrderCommission,
 } from "@/lib/commission-recognition";
 import {
+  findMercadoPagoOrderByReference,
   getMercadoPagoTransparentOrder,
   type MercadoPagoOrderResponse,
 } from "@/lib/mercado-pago-transparent";
-import { finalizeRequestedRefund } from "@/lib/order-refund";
+import {
+  finalizeRequestedRefund,
+  reconcileConfirmedPartialRefund,
+} from "@/lib/order-refund";
 import { db } from "@/lib/prisma";
 
 function matchesPaymentMethod(
@@ -396,12 +400,42 @@ async function applyProviderOrder(
                 pixQrCodeBase64: null,
               },
             });
-            await recognizeOrderCommission(tx, payment.orderId, now);
+            await recognizeTransparentOrderCommission(
+              tx,
+              payment.orderId,
+              now,
+              payment.method,
+              payment.amountInCents,
+            );
 
             return { recognized: true, orderId: payment.orderId };
           }
 
           if (terminalStatus) {
+            const invalidTerminalPaidAmounts =
+              (
+                providerOrder.total_paid_amount != null &&
+                parseAmount(providerOrder.total_paid_amount) !== 0
+              ) ||
+              (
+                providerPayment.paid_amount != null &&
+                parseAmount(providerPayment.paid_amount) !== 0
+              );
+
+            const missingRequiredPaidTotal =
+              terminalStatus === PaymentStatus.REJECTED &&
+              payment.method === OrderPaymentMethod.CARD &&
+              providerOrder.total_paid_amount == null;
+
+            if (
+              invalidTerminalPaidAmounts ||
+              missingRequiredPaidTotal
+            ) {
+              throw new Error(
+                "Encerramento com valores pagos inconsistentes."
+              );
+            }
+
             const updatedOrder = await tx.order.updateMany({
               where: {
                 id: payment.orderId,
@@ -565,8 +599,25 @@ export async function reconcileTransparentPayment(
   // O webhook fornece o ID, mas os dados vêm da consulta autenticada.
   const observedAt = new Date();
   const providerOrder = await getMercadoPagoTransparentOrder(providerOrderId);
-  if (providerOrder.id === providerOrderId && (expectedPaymentId === undefined || providerOrder.external_reference === expectedPaymentId) && await finalizeRequestedRefund(providerOrder)) {
-    return { recognized: false, alreadyRefunded: true };
+  if (
+    providerOrder.id === providerOrderId &&
+    (
+      expectedPaymentId === undefined ||
+      providerOrder.external_reference === expectedPaymentId
+    )
+  ) {
+    if (await finalizeRequestedRefund(providerOrder)) {
+      return { recognized: false, alreadyRefunded: true };
+    }
+
+    const partial = await reconcileConfirmedPartialRefund(
+      providerOrder,
+      observedAt,
+    );
+
+    if (partial !== null) {
+      return partial;
+    }
   }
   return applyProviderOrder(
     providerOrder,
@@ -595,9 +646,19 @@ export async function refreshPendingTransparentPayment(
       status: {
         in: reconcilableStatuses,
       },
-      providerOrderId: {
-        not: null,
-      },
+      OR: [
+        {
+          providerOrderId: {
+            not: null,
+          },
+        },
+        {
+          method: OrderPaymentMethod.CARD,
+          status: PaymentStatus.UNKNOWN,
+          providerOrderId: null,
+          providerPaymentId: null,
+        },
+      ],
       submissionStartedAt: {
         not: null,
       },
@@ -614,10 +675,11 @@ export async function refreshPendingTransparentPayment(
       id: true,
       providerOrderId: true,
       providerResponseAt: true,
+      submissionStartedAt: true,
     },
   });
 
-  if (!payment?.providerOrderId) {
+  if (!payment?.submissionStartedAt) {
     return false;
   }
 
@@ -650,8 +712,19 @@ export async function refreshPendingTransparentPayment(
   activeRefreshes.add(payment.id);
 
   try {
+    const providerOrderId =
+      payment.providerOrderId ??
+      await findMercadoPagoOrderByReference(
+        payment.id,
+        payment.submissionStartedAt,
+      );
+
+    if (!providerOrderId) {
+      return false;
+    }
+
     await reconcileTransparentPayment(
-      payment.providerOrderId,
+      providerOrderId,
       payment.id,
     );
 

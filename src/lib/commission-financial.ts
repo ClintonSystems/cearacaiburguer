@@ -33,6 +33,28 @@ export async function getCommissionFinancialSummary(
       recognizedAt: true,
       canceledAt: true,
 
+      order: {
+        select: {
+          paymentIntegration: true,
+          payments: {
+            where: {
+              OR: [
+                { refundReviewRequired: true },
+                {
+                  refunds: {
+                    some: {
+                      classificationStatus: "PENDING_REVIEW",
+                    },
+                  },
+                },
+              ],
+            },
+            select: { id: true },
+            take: 1,
+          },
+        },
+      },
+
       settlements: {
         where: {
           status: {
@@ -71,9 +93,14 @@ export async function getCommissionFinancialSummary(
     adjustmentsInCents: 0,
     settlementAdjustmentsInCents: 0,
     balanceInCents: 0,
+    splitBalanceInCents: 0,
+    manualBalanceInCents: 0,
   };
 
   const items = commissions.map((commission) => {
+    const isSplit =
+      commission.order.paymentIntegration ===
+      "CHECKOUT_TRANSPARENT_SPLIT";
     const receivedInCents = commission.settlements
       .filter(
         (settlement) =>
@@ -147,8 +174,19 @@ export async function getCommissionFinancialSummary(
 
     summary.balanceInCents += balanceInCents;
 
+    if (isSplit) {
+      summary.splitBalanceInCents += balanceInCents;
+    } else {
+      summary.manualBalanceInCents += balanceInCents;
+    }
+
+    const refundReviewRequired =
+      commission.order.payments.length > 0;
+
     return {
       id: commission.id,
+      refundReviewRequired,
+      isSplit,
       orderId: commission.orderId,
       subtotalInCents: commission.subtotalInCents,
       baseSubtotalInCents: commission.baseSubtotalInCents,
@@ -167,6 +205,8 @@ export async function getCommissionFinancialSummary(
       settlementAdjustmentsInCents,
       balanceInCents,
       availableInCents:
+        !isSplit &&
+        !refundReviewRequired &&
         commission.status === CommissionStatus.RECOGNIZED &&
         commission.recognizedAt &&
         netReceivedInCents >= 0

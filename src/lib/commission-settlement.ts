@@ -92,6 +92,11 @@ export async function registerCommissionSettlement(
             },
 
             include: {
+              order: {
+                select: {
+                  paymentIntegration: true,
+                },
+              },
               settlements: true,
               adjustments: true,
             },
@@ -101,6 +106,16 @@ export async function registerCommissionSettlement(
             throw new SettlementError(
               "Comissão não encontrada.",
               404,
+            );
+          }
+
+          if (
+            commission.order.paymentIntegration ===
+            "CHECKOUT_TRANSPARENT_SPLIT"
+          ) {
+            throw new SettlementError(
+              "Comissoes Split nao permitem repasses manuais.",
+              409,
             );
           }
 
@@ -139,6 +154,32 @@ export async function registerCommissionSettlement(
           ) {
             throw new SettlementError(
               "Somente comissões reconhecidas podem receber repasses.",
+              409,
+            );
+          }
+
+          // Não liberar novos repasses durante revisão de reembolso.
+
+          const pendingRefundReview = await tx.payment.findFirst({
+            where: {
+              orderId: commission.orderId,
+              OR: [
+                { refundReviewRequired: true },
+                {
+                  refunds: {
+                    some: {
+                      classificationStatus: "PENDING_REVIEW",
+                    },
+                  },
+                },
+              ],
+            },
+            select: { id: true },
+          });
+
+          if (pendingRefundReview) {
+            throw new SettlementError(
+              "Existe um reembolso aguardando conciliação financeira.",
               409,
             );
           }

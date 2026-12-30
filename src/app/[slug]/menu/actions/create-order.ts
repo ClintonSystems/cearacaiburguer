@@ -16,6 +16,7 @@ import {
   validateDeliveryAddress,
 } from "@/lib/delivery/address";
 import { calculateDelivery } from "@/lib/delivery/calculate";
+import { getSplitSellerCredential } from "@/lib/mercado-pago-split-connection";
 import { db } from "@/lib/prisma";
 import {
   calculateOrderPricing,
@@ -45,11 +46,36 @@ interface CreateOrderInput {
   slug: string;
 }
 
-function resolvePaymentIntegration(
+async function resolvePaymentIntegration(
   method: OrderPaymentMethod,
-): PaymentIntegration {
+  restaurantId: string,
+): Promise<PaymentIntegration> {
   if (method === OrderPaymentMethod.CASH_ON_DELIVERY) {
     return PaymentIntegration.OFFLINE;
+  }
+
+  if (process.env.MP_SPLIT_PAYMENTS_ENABLED === "true") {
+    if (process.env.MP_TRANSPARENT_ENABLED !== "true") {
+      throw new Error("Pagamentos online indisponiveis.");
+    }
+
+    if (
+      method !== OrderPaymentMethod.PIX &&
+      method !== OrderPaymentMethod.CARD
+    ) {
+      throw new Error("Forma de pagamento Split indisponivel.");
+    }
+
+    if (
+      method === OrderPaymentMethod.CARD &&
+      process.env.MP_TRANSPARENT_CARD_ENABLED !== "true"
+    ) {
+      throw new Error("Cartao Split indisponivel.");
+    }
+
+    await getSplitSellerCredential(restaurantId);
+
+    return PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT;
   }
 
   const transparentReady =
@@ -345,8 +371,9 @@ export const createOrder = async (input: CreateOrderInput) => {
 
   // Salva o pedido e a comissão na mesma operação atômica.
 
-  const paymentIntegration = resolvePaymentIntegration(
+  const paymentIntegration = await resolvePaymentIntegration(
     input.paymentMethod,
+    restaurant.id,
   );
 
   const order = await db.order.create({
@@ -388,6 +415,7 @@ export const createOrder = async (input: CreateOrderInput) => {
 
       paymentMethod: input.paymentMethod,
       paymentIntegration,
+      commissionExpected: Boolean(commission),
 
       consumptionMethod: input.consumptionMethod,
 

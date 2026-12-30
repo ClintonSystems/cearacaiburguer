@@ -18,7 +18,12 @@ import {
   type MercadoPagoOrderResponse,
   refundMercadoPagoTransparentOrder,
 } from "@/lib/mercado-pago-transparent";
+import { calculatePartialCommissionReversal } from "@/lib/partial-refund-commission";
 import { db } from "@/lib/prisma";
+import {
+  type ConfirmedProviderRefund,
+  readConfirmedProviderRefunds,
+} from "@/lib/provider-refunds";
 import {
   enqueueWhatsappNotification,
   processWhatsappNotification,
@@ -35,6 +40,13 @@ const refundableStatuses: OrderStatus[] = [
   OrderStatus.PAYMENT_CONFIRMED,
   OrderStatus.ACCEPTED,
   OrderStatus.IN_PREPARATION,
+];
+
+const preservedRefundOrderStatuses: OrderStatus[] = [
+  OrderStatus.FINISHED,
+  OrderStatus.OUT_FOR_DELIVERY,
+  OrderStatus.READY_FOR_PICKUP,
+  OrderStatus.CANCELED,
 ];
 
 type PaymentWithOrder = Prisma.PaymentGetPayload<{
@@ -141,16 +153,52 @@ function fullyRefunded(provider: MercadoPagoOrderResponse) {
 
 async function reverseCommission(
   tx: Prisma.TransactionClient,
-  orderId: number,
-  paymentId: string,
+  payment: PaymentWithOrder,
   now: Date,
 ) {
+  const { orderId, id: paymentId, order } = payment;
+
   const commission = await tx.commission.findUnique({
     where: { orderId },
     include: { adjustments: true },
   });
 
+  if (
+    (order.commissionExpected === true && !commission) ||
+    (order.commissionExpected === false && commission)
+  ) {
+    throw new OrderRefundError(
+      "Comissão incompatível com a configuração original do pedido.",
+    );
+  }
+
   if (!commission) return;
+
+  if (
+    commission.currency !== "BRL" ||
+    commission.paymentMethod !== payment.method ||
+    commission.orderTotalInCents !== payment.amountInCents ||
+    !Number.isSafeInteger(commission.amountInCents) ||
+    commission.amountInCents < 0 ||
+    commission.amountInCents > payment.amountInCents
+  ) {
+    throw new OrderRefundError(
+      "Divergência financeira na comissão do pedido.",
+    );
+  }
+
+  if (
+    order.commissionExpected === true &&
+    (
+      commission.status !== CommissionStatus.RECOGNIZED ||
+      !commission.recognizedAt ||
+      commission.canceledAt
+    )
+  ) {
+    throw new OrderRefundError(
+      "Comissão obrigatória não reconhecida corretamente.",
+    );
+  }
 
   if (commission.status === CommissionStatus.PENDING) {
     await cancelPendingOrderCommission(tx, orderId, now);
@@ -184,12 +232,22 @@ async function reverseCommission(
   });
 }
 
-/** Idempotente. Pode ser chamado pela ação administrativa ou pelo webhook. */
+/**
+ * Concilia estornos integrais confirmados por consulta autenticada.
+ * Aceita estornos solicitados localmente e externamente.
+ * Nunca solicita um novo reembolso.
+ */
 export async function finalizeRequestedRefund(
   provider: MercadoPagoOrderResponse,
 ) {
   const providerOrderId = provider.id;
-  if (!fullyRefunded(provider) || !providerOrderId) return false;
+
+  if (
+    !fullyRefunded(provider) ||
+    !providerOrderId
+  ) {
+    return false;
+  }
 
   const result = await serializable(async (tx) => {
     const payment = await tx.payment.findUnique({
@@ -197,48 +255,221 @@ export async function finalizeRequestedRefund(
       include: { order: true },
     });
 
-    if (!payment || !payment.refundIdempotencyKey || !payment.refundRequestedAt) {
-      return null;
-    }
+    if (!payment) return null;
 
-    const entry = validatedProviderPayment(payment, provider);
+    const entry = validatedProviderPayment(
+      payment,
+      provider,
+    );
+
     const { order } = payment;
 
-    if (
-      payment.status === PaymentStatus.REFUNDED &&
-      order.status === OrderStatus.CANCELED
-    ) {
-      return { notificationId: null };
+    // Uma notificação repetida não realiza novo ajuste.
+
+    if (payment.status === PaymentStatus.REFUNDED) {
+      if (
+        !payment.refundedAt ||
+        !preservedRefundOrderStatuses.includes(order.status)
+      ) {
+        throw new OrderRefundError(
+          "Histórico de estorno inconsistente.",
+        );
+      }
+
+      return {
+        notificationId: null,
+        preservedStatus: null,
+        needsRetry: false,
+      };
     }
 
     if (
-      payment.status !== PaymentStatus.APPROVED ||
-      order.status !== OrderStatus.REFUND_PENDING ||
-      !order.cancelReason
+      (
+        payment.status !== PaymentStatus.APPROVED &&
+        payment.status !== PaymentStatus.PARTIALLY_REFUNDED
+      ) ||
+      !payment.submissionStartedAt
     ) {
-      throw new OrderRefundError("Estorno exige conciliação financeira.");
+      throw new OrderRefundError(
+        "Estorno exige conciliação financeira.",
+      );
+    }
+
+    const paymentCount = await tx.payment.count({
+      where: { orderId: order.id },
+    });
+
+    if (paymentCount !== 1) {
+      throw new OrderRefundError(
+        "Histórico de pagamentos exige revisão financeira.",
+      );
+    }
+
+    const hasKey = Boolean(payment.refundIdempotencyKey);
+    const hasRequest = Boolean(payment.refundRequestedAt);
+    const localRequest = hasKey && hasRequest;
+
+    if (
+      hasKey !== hasRequest ||
+      localRequest !== (
+        order.status === OrderStatus.REFUND_PENDING
+      ) ||
+      (localRequest && !order.cancelReason)
+    ) {
+      throw new OrderRefundError(
+        "Reserva de estorno inconsistente.",
+      );
+    }
+
+    const shouldCancel =
+      order.status === OrderStatus.REFUND_PENDING ||
+      refundableStatuses.includes(order.status);
+
+    if (
+      !shouldCancel &&
+      !preservedRefundOrderStatuses.includes(order.status)
+    ) {
+      throw new OrderRefundError(
+        "Estado operacional exige revisão financeira.",
+      );
     }
 
     const now = new Date();
-    const updated = await tx.order.updateMany({
-      where: {
-        id: order.id,
-        status: OrderStatus.REFUND_PENDING,
-      },
-      data: {
-        status: OrderStatus.CANCELED,
-        canceledAt: now,
-      },
-    });
 
-    if (updated.count !== 1) {
-      throw new OrderRefundError("Conflito na confirmação do estorno.");
+    const providerPaymentId = entry.id;
+
+    if (!providerPaymentId) {
+      throw new OrderRefundError(
+        "Identificador externo ausente.",
+      );
     }
 
-    await tx.payment.update({
-      where: { id: payment.id },
+    const refundCount = await tx.paymentRefund.count({
+      where: { paymentId: payment.id },
+    });
+
+    const requiresRefundHistory =
+      payment.status === PaymentStatus.PARTIALLY_REFUNDED ||
+      payment.refundReviewRequired ||
+      refundCount > 0 ||
+      entry.refunded_amount !== undefined ||
+      provider.transactions?.refunds !== undefined;
+
+    const confirmedRefunds = readConfirmedProviderRefunds(
+      provider,
+      providerPaymentId,
+      payment.amountInCents,
+      "full",
+    );
+
+    // Registra a pendência antes de solicitar nova notificação.
+    // Nenhum ajuste financeiro é aplicado nesta situação.
+
+    async function holdRefund(reason: string) {
+      const updated = await tx.payment.updateMany({
+        where: {
+          id: payment!.id,
+          status: payment!.status,
+          providerOrderId,
+          providerPaymentId,
+        },
+        data: {
+          refundReviewRequired: true,
+          refundReviewReason: reason,
+          providerStatus: entry.status,
+          providerStatusDetail: entry.status_detail,
+          providerResponseAt: now,
+        },
+      });
+
+      if (updated.count !== 1) {
+        throw new OrderRefundError(
+          "Conflito financeiro no estorno.",
+        );
+      }
+
+      return {
+        notificationId: null,
+        preservedStatus: null,
+        needsRetry: true,
+      };
+    }
+
+    if (requiresRefundHistory && !confirmedRefunds) {
+      return holdRefund(
+        "Histórico do estorno integral incompleto ou divergente.",
+      );
+    }
+
+    if (confirmedRefunds) {
+      const records = await storeConfirmedRefunds(
+        tx,
+        payment.id,
+        providerPaymentId,
+        confirmedRefunds.items,
+      );
+
+      if (!records) {
+        return holdRefund(
+          "Identificadores dos reembolsos divergentes.",
+        );
+      }
+
+      // Preserva classificações anteriores.
+      // As demais são resolvidas pelo estorno integral.
+
+      await tx.paymentRefund.updateMany({
+        where: {
+          paymentId: payment.id,
+          classificationStatus: "PENDING_REVIEW",
+        },
+        data: {
+          classificationStatus: "RESOLVED_BY_FULL_REFUND",
+          classificationReason:
+            "Reembolso resolvido pelo estorno integral confirmado.",
+          classifiedAt: now,
+        },
+      });
+    }
+
+
+    // Somente cancela automaticamente etapas elegíveis.
+    // Preserva entregas e pedidos já finalizados.
+
+    if (shouldCancel) {
+      const updated = await tx.order.updateMany({
+        where: {
+          id: order.id,
+          status: order.status,
+        },
+        data: {
+          status: OrderStatus.CANCELED,
+          canceledAt: now,
+          cancelReason: localRequest
+            ? order.cancelReason
+            : "Estorno integral externo confirmado pelo Mercado Pago.",
+        },
+      });
+
+      if (updated.count !== 1) {
+        throw new OrderRefundError(
+          "Conflito na confirmação do estorno.",
+        );
+      }
+    }
+
+    const updatedPayment = await tx.payment.updateMany({
+      where: {
+        id: payment.id,
+        status: payment.status,
+        refundedAt: null,
+        providerOrderId,
+        providerPaymentId: payment.providerPaymentId,
+      },
       data: {
         status: PaymentStatus.REFUNDED,
+        refundReviewRequired: false,
+        refundReviewReason: null,
         refundedAt: now,
         providerStatus: entry.status,
         providerStatusDetail: entry.status_detail,
@@ -249,22 +480,492 @@ export async function finalizeRequestedRefund(
       },
     });
 
-    await reverseCommission(tx, order.id, payment.id, now);
-    const notificationId = await enqueueWhatsappNotification(
-      tx, order.id, OrderStatus.CANCELED,
-    );
+    if (updatedPayment.count !== 1) {
+      throw new OrderRefundError(
+        "Conflito na atualização financeira.",
+      );
+    }
 
-    return { notificationId };
+    // Pedido, pagamento e comissão na mesma transação.
+
+    await reverseCommission(tx, payment, now);
+
+    const notificationId = shouldCancel
+      ? await enqueueWhatsappNotification(
+          tx,
+          order.id,
+          OrderStatus.CANCELED,
+        )
+      : null;
+
+    return {
+      notificationId,
+      needsRetry: false,
+      preservedStatus: shouldCancel
+        ? null
+        : order.status,
+    };
   });
+
+  if (result?.needsRetry) {
+    throw new OrderRefundError(
+      "Estorno confirmado com histórico pendente de conciliação.",
+      503,
+    );
+  }
+
+  if (result?.preservedStatus) {
+    console.warn(
+      "Estorno confirmado com histórico operacional preservado:",
+      providerOrderId,
+      result.preservedStatus,
+    );
+  }
 
   if (result?.notificationId) {
     try {
-      await processWhatsappNotification(result.notificationId);
+      await processWhatsappNotification(
+        result.notificationId,
+      );
     } catch {
-      console.error("Notificação de cancelamento pendente.");
+      console.error(
+        "Notificação de cancelamento pendente.",
+      );
     }
   }
+
   return result !== null;
+}
+
+
+// Registra somente reembolsos confirmados pelo provedor.
+// Nunca altera o valor de um reembolso anteriormente registrado.
+
+async function storeConfirmedRefunds(
+  tx: Prisma.TransactionClient,
+  paymentId: string,
+  providerPaymentId: string,
+  items: ConfirmedProviderRefund[],
+) {
+  const incoming = new Map(
+    items.map(item => [item.id, item]),
+  );
+
+  const records = await tx.paymentRefund.findMany({
+    where: {
+      OR: [
+        { paymentId },
+        {
+          providerRefundId: {
+            in: items.map(item => item.id),
+          },
+        },
+      ],
+    },
+  });
+
+  for (const record of records) {
+    const item = incoming.get(record.providerRefundId);
+
+    if (
+      record.paymentId !== paymentId ||
+      record.providerPaymentId !== providerPaymentId ||
+      !item ||
+      item.amountInCents !== record.amountInCents
+    ) {
+      return null;
+    }
+  }
+
+  const existingIds = new Set(
+    records.map(record => record.providerRefundId),
+  );
+
+  for (const item of items) {
+    if (existingIds.has(item.id)) continue;
+
+    const created = await tx.paymentRefund.create({
+      data: {
+        paymentId,
+        providerPaymentId,
+        providerRefundId: item.id,
+        amountInCents: item.amountInCents,
+        classificationReason:
+          "Reembolso confirmado. Aguardando classificação.",
+      },
+    });
+
+    records.push(created);
+  }
+
+  return records.sort((a, b) =>
+    a.providerRefundId.localeCompare(b.providerRefundId)
+  );
+}
+
+/**
+ * Conciliação de reembolsos parciais obtidos via GET autenticado.
+ * Não solicita devoluções e não altera o estado operacional do pedido.
+ */
+export async function reconcileConfirmedPartialRefund(
+  provider: MercadoPagoOrderResponse,
+  observedAt: Date,
+) {
+  const providerOrderId = provider.id;
+  const entries = provider.transactions?.payments;
+
+  const partialEvidence =
+    provider.status_detail === "partially_refunded" ||
+    (
+      Array.isArray(entries) &&
+      entries.some(entry =>
+        entry?.status_detail === "partially_refunded"
+      )
+    );
+
+  if (!partialEvidence || !providerOrderId) {
+    return null;
+  }
+
+  return serializable(async tx => {
+    const payment = await tx.payment.findUnique({
+      where: { providerOrderId },
+      include: { order: true },
+    });
+
+    if (!payment) {
+      return { recognized: false, ignored: true };
+    }
+
+    const entry = validatedProviderPayment(
+      payment,
+      provider,
+    );
+
+    const { order } = payment;
+    const providerPaymentId = entry.id;
+
+    if (
+      !providerPaymentId ||
+      !payment.submissionStartedAt ||
+      !(
+        payment.status === PaymentStatus.APPROVED ||
+        payment.status === PaymentStatus.PARTIALLY_REFUNDED ||
+        payment.status === PaymentStatus.REFUNDED
+      )
+    ) {
+      throw new OrderRefundError(
+        "Reembolso parcial exige conciliação financeira.",
+      );
+    }
+
+    if (
+      payment.providerResponseAt &&
+      payment.providerResponseAt.getTime() > observedAt.getTime()
+    ) {
+      return { recognized: false, ignored: true };
+    }
+
+    const partialConfirmed =
+      provider.status === "processed" &&
+      provider.status_detail === "partially_refunded" &&
+      entry.status === "processed" &&
+      entry.status_detail === "partially_refunded";
+
+    async function saveResult(
+      reason: string | null,
+      retry: boolean,
+    ) {
+      const updated = await tx.payment.updateMany({
+        where: {
+          id: payment!.id,
+          status: payment!.status,
+          providerOrderId,
+          providerPaymentId,
+        },
+        data: {
+          status:
+            payment!.status === PaymentStatus.REFUNDED
+              ? PaymentStatus.REFUNDED
+              : partialConfirmed
+                ? PaymentStatus.PARTIALLY_REFUNDED
+                : payment!.status,
+
+          ...(payment!.status === PaymentStatus.REFUNDED
+            ? {}
+            : {
+                providerStatus: entry.status,
+                providerStatusDetail: entry.status_detail,
+              }),
+
+          providerResponseAt: observedAt,
+          refundReviewRequired: Boolean(reason),
+          refundReviewReason: reason,
+          pixQrCode: null,
+          pixQrCodeBase64: null,
+          pixTicketUrl: null,
+        },
+      });
+
+      if (updated.count !== 1) {
+        throw new OrderRefundError(
+          "Conflito ao conciliar reembolso parcial.",
+        );
+      }
+
+      return {
+        recognized: false,
+        partiallyRefunded:
+          payment!.status !== PaymentStatus.REFUNDED &&
+          partialConfirmed,
+        refundReviewRequired: Boolean(reason),
+        reconciliationRequired: retry,
+      };
+    }
+
+    if (payment.status === PaymentStatus.REFUNDED) {
+      return saveResult(
+        "Provedor retornou estorno parcial após estorno integral.",
+        true,
+      );
+    }
+
+    const confirmed = readConfirmedProviderRefunds(
+      provider,
+      providerPaymentId,
+      payment.amountInCents,
+      "partial",
+    );
+
+    if (!confirmed) {
+      return saveResult(
+        "Dados dos reembolsos ainda incompletos ou inconsistentes.",
+        true,
+      );
+    }
+
+    const paymentCount = await tx.payment.count({
+      where: { orderId: order.id },
+    });
+
+    if (paymentCount !== 1) {
+      return saveResult(
+        "Histórico de pagamentos exige revisão.",
+        true,
+      );
+    }
+
+    const records = await storeConfirmedRefunds(
+      tx,
+      payment.id,
+      providerPaymentId,
+      confirmed.items,
+    );
+
+    if (!records) {
+      return saveResult(
+        "Histórico de reembolsos externos divergente.",
+        true,
+      );
+    }
+
+    const commission = await tx.commission.findUnique({
+      where: { orderId: order.id },
+      include: { adjustments: true },
+    });
+
+    const deliveryFeeInCents = Math.round(
+      order.deliveryFee * 100,
+    );
+
+    const classified = records.filter(
+      record => record.classificationStatus === "CLASSIFIED",
+    );
+
+    const pending = records.filter(
+      record => record.classificationStatus === "PENDING_REVIEW",
+    );
+
+    let reviewReason: string | null = null;
+
+    if (
+      payment.refundRequestedAt ||
+      payment.refundIdempotencyKey ||
+      order.status === OrderStatus.REFUND_PENDING
+    ) {
+      reviewReason = "Existe uma solicitação local de estorno.";
+    } else if (
+      !refundableStatuses.includes(order.status) &&
+      ![
+        OrderStatus.FINISHED,
+        OrderStatus.OUT_FOR_DELIVERY,
+        OrderStatus.READY_FOR_PICKUP,
+      ].some(status => status === order.status)
+    ) {
+      reviewReason = "Estado operacional exige revisão.";
+    } else if (
+      !Number.isSafeInteger(deliveryFeeInCents) ||
+      deliveryFeeInCents !== 0 ||
+      !confirmed.exactPrincipal
+    ) {
+      reviewReason =
+        "Identificar valores de produtos, frete ou acréscimos.";
+    } else if (
+      (order.commissionExpected === true && !commission) ||
+      (order.commissionExpected === false && commission)
+    ) {
+      reviewReason =
+        "Comissão divergente da configuração original.";
+    } else if (
+      commission &&
+      (
+        commission.status !== CommissionStatus.RECOGNIZED ||
+        !commission.recognizedAt ||
+        commission.canceledAt ||
+        commission.currency !== "BRL" ||
+        commission.paymentMethod !== payment.method ||
+        commission.orderTotalInCents !== payment.amountInCents ||
+        commission.deliveryFeeInCents !== 0 ||
+        commission.subtotalInCents !== payment.amountInCents ||
+        !Number.isSafeInteger(commission.amountInCents) ||
+        commission.amountInCents < 0 ||
+        commission.amountInCents > commission.subtotalInCents ||
+        (
+          commission.baseSubtotalInCents !== null &&
+          commission.baseSubtotalInCents +
+            commission.amountInCents !== commission.subtotalInCents
+        )
+      )
+    ) {
+      reviewReason = "Comissão original exige revisão financeira.";
+    } else if (
+      classified.length + pending.length !== records.length ||
+      classified.some(record =>
+        record.productAmountInCents !== record.amountInCents ||
+        record.deliveryAmountInCents !== 0 ||
+        record.otherAmountInCents !== 0
+      )
+    ) {
+      reviewReason = "Classificações anteriores divergentes.";
+    }
+
+    let previousProducts = classified.reduce(
+      (sum, record) => sum + (record.productAmountInCents ?? 0),
+      0,
+    );
+
+    if (!reviewReason && commission) {
+      const previousCalculation =
+        calculatePartialCommissionReversal({
+          originalCommissionInCents: commission.amountInCents,
+          originalProductTotalInCents: payment.amountInCents,
+          previousRefundedProductsInCents: 0,
+          newRefundedProductsInCents: previousProducts,
+        });
+
+      const financialAdjustments = commission.adjustments.filter(
+        adjustment =>
+          adjustment.type !== CommissionAdjustmentType.SETTLEMENT_REVERSAL,
+      );
+
+      const classifiedKeys = new Set(
+        classified.map(record => `partial-refund:${record.id}`),
+      );
+
+      if (
+        financialAdjustments.some(adjustment =>
+          adjustment.type !== CommissionAdjustmentType.PARTIAL_REFUND ||
+          adjustment.amountInCents >= 0 ||
+          !classifiedKeys.has(adjustment.idempotencyKey)
+        ) ||
+        financialAdjustments.reduce(
+          (sum, adjustment) => sum + adjustment.amountInCents,
+          0,
+        ) !== -previousCalculation.cumulativeReversalInCents
+      ) {
+        reviewReason = "Histórico de ajustes exige revisão.";
+      }
+    }
+
+    // Reembolso confirmado, mas sem informação suficiente
+    // para decidir automaticamente a composição financeira.
+
+    if (reviewReason) {
+      await tx.paymentRefund.updateMany({
+        where: {
+          paymentId: payment.id,
+          classificationStatus: "PENDING_REVIEW",
+        },
+        data: {
+          classificationReason: reviewReason,
+        },
+      });
+
+      // A revisão está registrada de forma persistente.
+      // Não é necessário exigir repetição do webhook.
+      return saveResult(reviewReason, false);
+    }
+
+    // Sem frete e sem acréscimos: reembolso integralmente
+    // atribuível aos produtos.
+
+    for (const record of pending) {
+      const calculation =
+        calculatePartialCommissionReversal({
+          originalCommissionInCents:
+            commission?.amountInCents ?? 0,
+          originalProductTotalInCents: payment.amountInCents,
+          previousRefundedProductsInCents: previousProducts,
+          newRefundedProductsInCents: record.amountInCents,
+        });
+
+      const classifiedRecord =
+        await tx.paymentRefund.updateMany({
+          where: {
+            id: record.id,
+            paymentId: payment.id,
+            classificationStatus: "PENDING_REVIEW",
+          },
+          data: {
+            classificationStatus: "CLASSIFIED",
+            classificationReason:
+              "Classificação automática: produtos sem frete ou acréscimos.",
+            classifiedAt: new Date(),
+            productAmountInCents: record.amountInCents,
+            deliveryAmountInCents: 0,
+            otherAmountInCents: 0,
+          },
+        });
+
+      if (classifiedRecord.count !== 1) {
+        throw new OrderRefundError(
+          "Conflito na classificação do reembolso.",
+        );
+      }
+
+      if (
+        commission &&
+        calculation.adjustmentInCents < 0
+      ) {
+        await tx.commissionAdjustment.create({
+          data: {
+            commissionId: commission.id,
+            type: CommissionAdjustmentType.PARTIAL_REFUND,
+            amountInCents: calculation.adjustmentInCents,
+            reason:
+              "Reversão proporcional por reembolso parcial confirmado.",
+            externalReference: record.providerRefundId,
+            idempotencyKey: `partial-refund:${record.id}`,
+          },
+        });
+      }
+
+      previousProducts =
+        calculation.cumulativeRefundedProductsInCents;
+    }
+
+    return saveResult(null, false);
+  });
 }
 
 export async function requestOrderRefund(
@@ -281,8 +982,8 @@ export async function requestOrderRefund(
       const database = new URL(process.env.DATABASE_URL ?? "");
       const direct = new URL(process.env.DIRECT_URL ?? "");
       if (
-        database.hostname !== "ep-soft-leaf-acsnan7l-pooler.sa-east-1.aws.neon.tech" ||
-        direct.hostname !== "ep-soft-leaf-acsnan7l.sa-east-1.aws.neon.tech" ||
+        database.hostname !== "ep-lucky-boat-b6kpz4yf-pooler.c-2.sa-east-1.aws.neon.tech" ||
+        direct.hostname !== "ep-lucky-boat-b6kpz4yf.c-2.sa-east-1.aws.neon.tech" ||
         database.pathname !== "/neondb" ||
         direct.pathname !== "/neondb" ||
         process.env.MP_ACCESS_TOKEN !== "disabled-for-sandbox"
@@ -313,7 +1014,7 @@ export async function requestOrderRefund(
     if (
       payment.status === PaymentStatus.REFUNDED &&
       order.status === OrderStatus.CANCELED &&
-      payment.refundIdempotencyKey
+      payment.refundedAt
     ) {
       return { payment, alreadyRefunded: true, firstRequest: false };
     }

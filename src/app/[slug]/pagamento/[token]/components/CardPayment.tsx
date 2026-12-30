@@ -11,6 +11,7 @@ import {
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -22,6 +23,8 @@ import {
 import { isValidCardInstallments,MAX_CARD_INSTALLMENTS } from "@/lib/card-installments";
 
 interface Props {
+  isSplit: boolean;
+  publicKey: string | null;
   slug: string;
   token: string;
   trackingUrl: string;
@@ -48,21 +51,26 @@ interface BrickFormData {
   payment_type_id?: string;
   installments?: number;
   transaction_amount?: number;
+  issuer_id?: string | number;
   payer?: {
     email?: string;
+    identification?: {
+      type?: string;
+      number?: string;
+    };
   };
 }
 
-const publicKey =
-  process.env.NEXT_PUBLIC_MP_TRANSPARENT_PUBLIC_KEY;
-
-let sdkInitialized = false;
+let sdkInitializedKey: string | null = null;
 
 export default function CardPayment({
+  isSplit,
+  publicKey,
   slug,
   token,
   trackingUrl,
 }: Props) {
+  const router = useRouter();
   const submitLock = useRef(false);
   const queryLock = useRef(false);
 
@@ -71,13 +79,30 @@ export default function CardPayment({
 
   const [checking, setChecking] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [sdkReady, setSdkReady] = useState(false);
+  const [sdkReadyKey, setSdkReadyKey] =
+    useState<string | null>(null);
+
+  const [fallbackDocument, setFallbackDocument] = useState("");
+  const [needsDocument, setNeedsDocument] = useState(false);
   const [error, setError] = useState("");
   const [queryError, setQueryError] = useState("");
   const [submissionAttempted, setSubmissionAttempted] =
     useState(false);
 
   const payment = state?.payment ?? null;
+
+  const orderStatus = state?.orderStatus;
+
+  const terminalOrder =
+    orderStatus === "CANCELED" ||
+    orderStatus === "PAYMENT_FAILED" ||
+    orderStatus === "REFUND_PENDING";
+
+  useEffect(() => {
+    if (terminalOrder) {
+      router.refresh();
+    }
+  }, [router, terminalOrder, orderStatus]);
 
   const approved =
     payment?.status === "APPROVED";
@@ -152,21 +177,29 @@ export default function CardPayment({
     }
 
     try {
-      if (!sdkInitialized) {
+      if (
+        sdkInitializedKey &&
+        sdkInitializedKey !== publicKey
+      ) {
+        window.location.reload();
+        return;
+      }
+
+      if (!sdkInitializedKey) {
         initMercadoPago(publicKey, {
           locale: "pt-BR",
         });
 
-        sdkInitialized = true;
+        sdkInitializedKey = publicKey;
       }
 
-      setSdkReady(true);
+      setSdkReadyKey(publicKey);
     } catch {
       setError(
         "Não foi possível carregar o formulário.",
       );
     }
-  }, [canStart]);
+  }, [canStart, publicKey]);
 
   useEffect(() => {
     if (
@@ -251,6 +284,34 @@ export default function CardPayment({
         );
       }
 
+      const brickType =
+        formData.payer?.identification?.type;
+
+      const brickNumber = String(
+        formData.payer?.identification?.number ?? "",
+      ).replace(/\D/g, "");
+
+      const fallback = fallbackDocument.replace(/\D/g, "");
+
+      const identification =
+        (
+          (brickType === "CPF" && brickNumber.length === 11) ||
+          (brickType === "CNPJ" && brickNumber.length === 14)
+        )
+          ? { type: brickType, number: brickNumber }
+          : fallback.length === 11 || fallback.length === 14
+            ? {
+                type: fallback.length === 11 ? "CPF" : "CNPJ",
+                number: fallback,
+              }
+            : null;
+
+      if (isSplit && !identification) {
+        setNeedsDocument(true);
+        setError("Informe o CPF ou CNPJ do pagador.");
+        throw new Error("Documento necessario.");
+      }
+
       submitLock.current = true;
       setSubmitting(true);
       setError("");
@@ -274,6 +335,12 @@ export default function CardPayment({
                 formData.payment_method_id,
               paymentType,
               installments: formData.installments,
+              ...(isSplit
+                ? {
+                    identification,
+                    issuerId: formData.issuer_id,
+                  }
+                : {}),
             }),
 
             signal: AbortSignal.timeout(30000),
@@ -323,6 +390,8 @@ export default function CardPayment({
       token,
       state?.amountInCents,
       loadPayment,
+      isSplit,
+      fallbackDocument,
     ],
   );
 
@@ -335,6 +404,28 @@ export default function CardPayment({
       "Não foi possível concluir a operação no formulário de cartão.",
     );
   }, []);
+
+  if (terminalOrder) {
+    return (
+      <div
+        role="status"
+        className="rounded-xl border bg-gray-50 p-4 text-center text-sm"
+      >
+        <p className="font-semibold">
+          {orderStatus === "CANCELED"
+            ? "Pedido cancelado"
+            : orderStatus === "REFUND_PENDING"
+              ? "Estorno em verificação"
+              : "Pagamento não concluído"}
+        </p>
+
+        <p className="mt-2">
+          Atualizando a situação do pedido.
+          Não realize outro pagamento.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -398,7 +489,28 @@ export default function CardPayment({
         </div>
       )}
 
-      {canStart && sdkReady && (
+      {canStart && isSplit && needsDocument && (
+        <label className="block space-y-2">
+          <span className="text-sm font-semibold">
+            CPF ou CNPJ do pagador
+          </span>
+          <input
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={14}
+            value={fallbackDocument}
+            onChange={(event) =>
+              setFallbackDocument(
+                event.target.value.replace(/\D/g, "").slice(0, 14),
+              )
+            }
+            className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm"
+          />
+        </label>
+      )}
+
+      {canStart && publicKey && sdkReadyKey === publicKey && (
         <div className="rounded-xl border border-gray-200 bg-white p-3">
           <MercadoPagoCardPayment
             initialization={initialization}

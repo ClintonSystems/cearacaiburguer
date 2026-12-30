@@ -12,6 +12,11 @@ import {
   PixPaymentError,
 } from "@/lib/pix-payment";
 import { db } from "@/lib/prisma";
+import {
+  createSplitCheckoutPayment,
+  refreshPendingSplitCheckoutPayment,
+  SplitCheckoutPaymentError,
+} from "@/lib/split-checkout-payment";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -61,8 +66,12 @@ async function findPixOrder(
 
       paymentMethod: OrderPaymentMethod.PIX,
 
-      paymentIntegration:
-        PaymentIntegration.CHECKOUT_TRANSPARENT,
+      paymentIntegration: {
+        in: [
+          PaymentIntegration.CHECKOUT_TRANSPARENT,
+          PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT,
+        ],
+      },
 
       mercadoPagoPreferenceId: null,
       mercadoPagoPaymentId: null,
@@ -71,6 +80,7 @@ async function findPixOrder(
     select: {
       id: true,
       status: true,
+      paymentIntegration: true,
     },
   });
 }
@@ -103,9 +113,17 @@ export async function GET(request: Request) {
 
     if (
       order.status === "PENDING" &&
-      await refreshPendingTransparentPayment(
-        order.id,
-        OrderPaymentMethod.PIX,
+      await (
+        order.paymentIntegration ===
+          PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT
+          ? refreshPendingSplitCheckoutPayment(
+              order.id,
+              "PIX",
+            )
+          : refreshPendingTransparentPayment(
+              order.id,
+              OrderPaymentMethod.PIX,
+            )
       )
     ) {
       order = await findPixOrder(slug, token);
@@ -145,7 +163,12 @@ export async function GET(request: Request) {
         payment: null,
         canStartPayment:
           order.status === "PENDING" &&
-          process.env.MP_TRANSPARENT_ENABLED === "true",
+          process.env.MP_TRANSPARENT_ENABLED === "true" &&
+          (
+            order.paymentIntegration !==
+              PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT ||
+            process.env.MP_SPLIT_PAYMENTS_ENABLED === "true"
+          ),
       });
     }
 
@@ -285,11 +308,21 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = await createPixPayment({
-      slug: body.slug,
-      token: body.token,
-      payerEmail,
-    });
+    const result =
+      order.paymentIntegration ===
+        PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT
+        ? await createSplitCheckoutPayment({
+            method: "PIX",
+            slug: body.slug,
+            token: body.token,
+            payerEmail,
+            identification: body.identification,
+          })
+        : await createPixPayment({
+            slug: body.slug,
+            token: body.token,
+            payerEmail,
+          });
 
     const payment = result.payment;
 
@@ -330,7 +363,10 @@ export async function POST(request: Request) {
       result.created ? 201 : 200,
     );
   } catch (error) {
-    if (error instanceof PixPaymentError) {
+    if (
+      error instanceof PixPaymentError ||
+      error instanceof SplitCheckoutPaymentError
+    ) {
       return json(
         { error: error.message },
         error.status,

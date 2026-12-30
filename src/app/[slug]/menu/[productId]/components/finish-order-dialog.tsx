@@ -605,7 +605,9 @@ const FinishOrderDialog = ({ open, onOpenChange }: FinishOrderDialogProps) => {
 
       if (
         order.paymentIntegration ===
-        PaymentIntegration.CHECKOUT_TRANSPARENT
+          PaymentIntegration.CHECKOUT_TRANSPARENT ||
+        order.paymentIntegration ===
+          PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT
       ) {
         if (
           order.paymentMethod !== OrderPaymentMethod.PIX &&

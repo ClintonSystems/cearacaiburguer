@@ -43,6 +43,9 @@ model Restaurant {
   updatedAt DateTime @updatedAt
 
   // Relacionamentos
+  mercadoPagoConnections MercadoPagoConnection[]
+  mercadoPagoOAuthStates MercadoPagoOAuthState[]
+
   menuCategories MenuCategory[]
   orders         Order[]
   products       Product[]
@@ -149,6 +152,7 @@ model Order {
   orderProducts OrderProduct[]
   payments      Payment[]
   commission    Commission?
+  commissionExpected Boolean?
 }
 
 // Transações financeiras do Checkout Transparente
@@ -199,9 +203,60 @@ model Payment {
   refundRequestedAt    DateTime?
   refundIdempotencyKey String?   @unique
 
+  // Controle de conciliação dos reembolsos
+  refundReviewRequired Boolean @default(false)
+  refundReviewReason   String? @db.Text
+
+  refunds PaymentRefund[]
+
   @@index([orderId, status])
   @@index([status, createdAt])
+
+  // Identidade financeira congelada do Split 1:1
+  splitConnectionId  String?
+  splitApplicationId String?
+  splitSellerUserId  String?
+  splitEnvironment   MercadoPagoEnvironment?
+  splitFeeInCents    Int?
+
+  splitConnection MercadoPagoConnection? @relation("PaymentSplitConnection", fields: [splitConnectionId], references: [id], onDelete: Restrict)
+
+  @@index([splitConnectionId])
 }
+
+enum PaymentRefundClassificationStatus {
+  PENDING_REVIEW
+  CLASSIFIED
+  RESOLVED_BY_FULL_REFUND
+}
+
+model PaymentRefund {
+  id String @id @default(uuid())
+
+  paymentId        String
+  providerRefundId String @unique
+  providerPaymentId String
+
+  // Valor confirmado pelo provedor.
+  amountInCents Int
+
+  // Composição validada do reembolso.
+  productAmountInCents  Int?
+  deliveryAmountInCents Int?
+  otherAmountInCents    Int?
+
+  classificationStatus PaymentRefundClassificationStatus @default(PENDING_REVIEW)
+  classificationReason String? @db.Text
+  classifiedAt         DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([paymentId, classificationStatus])
+}
+
 
 // Faixas de cobrança por quilometragem
 model DeliveryFeeRange {
@@ -359,6 +414,7 @@ enum PaymentStatus {
 enum PaymentIntegration {
   CHECKOUT_PRO
   CHECKOUT_TRANSPARENT
+  CHECKOUT_TRANSPARENT_SPLIT
   OFFLINE
 }
 
@@ -481,4 +537,70 @@ enum CommissionAdjustmentType {
   CHARGEBACK
   SETTLEMENT_REVERSAL
   MANUAL_CORRECTION
+}
+
+enum MercadoPagoEnvironment {
+  TEST
+  PRODUCTION
+}
+
+enum MercadoPagoConnectionStatus {
+  CONNECTED
+  REAUTHORIZATION_REQUIRED
+  DISCONNECTED
+}
+
+model MercadoPagoConnection {
+  id           String @id @default(uuid())
+  restaurantId String
+
+  environment  MercadoPagoEnvironment
+  applicationId String
+  sellerUserId  String
+
+  accessTokenEncrypted  String? @db.Text
+  refreshTokenEncrypted String? @db.Text
+  testPublicKey         String?
+
+  scopes         String[] @default([])
+  tokenExpiresAt DateTime?
+
+  status MercadoPagoConnectionStatus
+
+  refreshAttemptId String? @unique
+  refreshStartedAt DateTime?
+
+  connectedAt    DateTime  @default(now())
+  disconnectedAt DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+
+  @@unique([restaurantId, environment, applicationId], map: "MercadoPagoConnection_restaurant_env_app_key")
+  @@unique([environment, applicationId, sellerUserId])
+  @@index([status, tokenExpiresAt])
+
+  splitPayments Payment[] @relation("PaymentSplitConnection")
+}
+
+model MercadoPagoOAuthState {
+  id            String @id @default(uuid())
+  restaurantId  String
+
+  environment   MercadoPagoEnvironment
+  applicationId String
+
+  stateHash             String @unique
+  browserBindingHash    String
+  codeVerifierEncrypted String @db.Text
+  redirectUri           String @db.Text
+
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime @default(now())
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+
+  @@index([restaurantId, environment])
+  @@index([expiresAt])
 }
