@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { authorizeAdmin, validateRequestOrigin } from "@/lib/admin-api";
 import { isCheckoutSandboxOrigin } from "@/lib/checkout-sandbox-origin";
 import { OrderRefundError, requestOrderRefund } from "@/lib/order-refund";
+import { requestSplitOrderRefund, SplitRefundError } from "@/lib/mercado-pago-split-refund";
 import { db } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -44,7 +45,17 @@ export async function POST(request: Request, context: RouteContext) {
       );
     }
 
-    const result = await requestOrderRefund(orderId, restaurant.id, reason);
+    const order = await db.order.findFirst({
+      where: { id: orderId, restaurantId: restaurant.id },
+      select: { paymentIntegration: true },
+    });
+    if (!order) {
+      return NextResponse.json({ error: "Pedido não encontrado." }, { status: 404 });
+    }
+
+    const result = order.paymentIntegration === "CHECKOUT_TRANSPARENT_SPLIT"
+      ? await requestSplitOrderRefund(orderId, restaurant.id, reason)
+      : await requestOrderRefund(orderId, restaurant.id, reason);
     return NextResponse.json({
       refunded: result.refunded,
       message: result.refunded
@@ -52,7 +63,7 @@ export async function POST(request: Request, context: RouteContext) {
         : "Estorno em verificação. Consulte novamente em instantes. Não faça uma devolução paralela.",
     }, { status: result.refunded ? 200 : 202 });
   } catch (error) {
-    if (error instanceof OrderRefundError) {
+    if (error instanceof OrderRefundError || error instanceof SplitRefundError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
 

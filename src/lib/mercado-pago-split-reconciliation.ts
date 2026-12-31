@@ -10,6 +10,7 @@ import {
 import { getSandboxOAuthConfig } from "@/lib/mercado-pago-oauth-flow";
 import { getSplitSellerCredential } from "@/lib/mercado-pago-split-connection";
 import { decideSplitPayment } from "@/lib/mercado-pago-split-decision";
+import { reconcileObservedSplitFullRefund } from "@/lib/mercado-pago-split-refund";
 import {
   cents,
   record,
@@ -304,6 +305,21 @@ async function applySplitProviderPayment(
     !/^[a-z_]{1,64}$/.test(provider.status)
   ) {
     throw new Error("Divergencia financeira Split.");
+  }
+
+  // Concilia estornos integrais solicitados localmente.
+  if (
+    provider.status === "refunded" &&
+    reserved.refundRequestedAt &&
+    reserved.refundIdempotencyKey
+  ) {
+    return reconcileObservedSplitFullRefund(
+      paymentId,
+      providerId,
+      credential,
+      provider,
+      observedAt,
+    );
   }
 
   const status = provider.status;

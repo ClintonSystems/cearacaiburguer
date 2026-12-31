@@ -1434,7 +1434,9 @@ export default function PedidosPage() {
                         Consultar estorno
                       </button>
                     </div>
-                  ) : order.paymentIntegration === "CHECKOUT_TRANSPARENT" &&
+                  ) : (order.paymentIntegration === "CHECKOUT_TRANSPARENT" ||
+                    (process.env.NODE_ENV === "development" &&
+                      order.paymentIntegration === "CHECKOUT_TRANSPARENT_SPLIT")) &&
                     (order.paymentMethod === "PIX" || order.paymentMethod === "CARD") &&
                     ["PAYMENT_CONFIRMED", "ACCEPTED", "IN_PREPARATION"].includes(order.status) ? (
                     <button
