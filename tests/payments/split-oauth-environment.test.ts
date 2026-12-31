@@ -211,3 +211,8 @@ test("rejeita credenciais vazias, permissao incompleta e expiracao invalida", ()
     assert.throws(() => validateOAuthResponse({ ...response, ...changes }, config));
   }
 });
+
+test("cadastro OAuth produtivo nao permite flags dedicadas de saida", () => {
+  rejectsConfig({ MP_SPLIT_PRODUCTION_REFUNDS_ENABLED: "true" });
+  rejectsConfig({ MP_SPLIT_PRODUCTION_PIX_CANCEL_ENABLED: "true" });
+});

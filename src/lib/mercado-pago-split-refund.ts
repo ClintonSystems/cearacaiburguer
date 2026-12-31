@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 
 import { Prisma } from "@prisma/client";
 
-import { getSandboxOAuthConfig } from "@/lib/mercado-pago-oauth-flow";
+import { matchesSplitCredentialPrefix } from "@/lib/mercado-pago-oauth-environment";
+import { assertSplitRuntimeCredential, getSplitRuntimeConfig } from "@/lib/mercado-pago-split-runtime";
 import { getSplitSellerCredential } from "@/lib/mercado-pago-split-connection";
 import {
   canRequestSplitFullRefund,
@@ -54,10 +55,20 @@ async function serializable<T>(work: (tx: Prisma.TransactionClient) => Promise<T
   throw new SplitRefundError("Conflito financeiro no estorno Split.");
 }
 
-function assertSandbox() {
-  // Reutiliza as verificacoes de banco isolado, ambiente development,
-  // aplicacao e vendedor OAuth de homologacao.
-  return getSandboxOAuthConfig();
+function refundRuntime() {
+  try {
+    return getSplitRuntimeConfig();
+  } catch {
+    throw new SplitRefundError("Ambiente de estorno Split indisponivel.", 503);
+  }
+}
+
+function requireRefundEnabled(credential: Credential) {
+  try {
+    assertSplitRuntimeCredential(credential, "refund");
+  } catch {
+    throw new SplitRefundError("Estorno Split desativado ou credencial divergente.", 503);
+  }
 }
 
 function identity(local: LocalPayment, credential: Credential): SplitRefundIdentity {
@@ -65,11 +76,11 @@ function identity(local: LocalPayment, credential: Credential): SplitRefundIdent
   const providerId = local.providerPaymentId;
   if (order.paymentIntegration !== "CHECKOUT_TRANSPARENT_SPLIT" ||
       order.restaurantId !== credential.restaurantId ||
-      local.splitEnvironment !== "TEST" ||
+      local.splitEnvironment !== credential.environment ||
       local.splitConnectionId !== credential.connectionId ||
       local.splitApplicationId !== credential.applicationId ||
       local.splitSellerUserId !== credential.sellerUserId ||
-      !/^TEST-\S+$/.test(credential.accessToken) ||
+      !matchesSplitCredentialPrefix(credential.accessToken, credential.environment) ||
       !providerId || !/^[1-9]\d{0,31}$/.test(providerId) ||
       local.providerOrderId || order.mercadoPagoPaymentId || order.mercadoPagoPreferenceId ||
       !local.approvedAt || !local.submissionStartedAt ||
@@ -84,6 +95,7 @@ function identity(local: LocalPayment, credential: Credential): SplitRefundIdent
   }
 
   return {
+    environment: credential.environment,
     paymentId: local.id,
     providerId,
     sellerUserId: credential.sellerUserId,
@@ -162,14 +174,22 @@ async function providerRequest(
   operation: "payment" | "history" | "refund",
   key?: string,
 ): Promise<unknown> {
-  if (!/^[1-9]\d{0,31}$/.test(providerId) || credential.environment !== "TEST" ||
-      !/^TEST-\S+$/.test(credential.accessToken)) {
-    throw new SplitRefundError("Credencial de estorno invalida.");
+  if (!/^[1-9]\d{0,31}$/.test(providerId)) {
+    throw new SplitRefundError("Identificador de estorno invalido.");
   }
-  assertSandbox();
-  if (operation === "refund" &&
-      (process.env.MP_SPLIT_REFUNDS_ENABLED !== "true" || !key)) {
-    throw new SplitRefundError("Estorno Split desativado.", 503);
+  assertSplitRuntimeCredential(credential);
+  if (operation === "refund") {
+    requireRefundEnabled(credential);
+    if (!key || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key)) {
+      throw new SplitRefundError("Chave persistida de estorno invalida.");
+    }
+    // Confirma a conexao continua ativa imediatamente antes da mutacao.
+    const fresh = await getSplitSellerCredential(credential.restaurantId, credential.environment);
+    if (fresh.connectionId !== credential.connectionId) {
+      throw new SplitRefundError("Conexao de estorno alterada.");
+    }
+    requireRefundEnabled(fresh);
+    credential = fresh;
   }
 
   const url = `https://api.mercadopago.com/v1/payments/${providerId}` +
@@ -189,7 +209,7 @@ async function providerRequest(
     redirect: "error",
     signal: AbortSignal.timeout(10000),
   });
-  console.info("[Split TEST] Estorno API:", { operation, http: response.status });
+  console.info(`[Split ${credential.environment}] Estorno API:`, { operation, http: response.status });
   const data: unknown = await response.json().catch(() => null);
   const body = record(data);
 
@@ -200,7 +220,7 @@ async function providerRequest(
     return /^[A-Za-z0-9_.-]{1,80}$/.test(text) ? text : null;
   };
   if (!response.ok) {
-    console.warn("[Split TEST] Falha API estorno:", {
+    console.warn(`[Split ${credential.environment}] Falha API estorno:`, {
       operation,
       http: response.status,
       error: safeCode(body.error),
@@ -218,15 +238,15 @@ async function providerRequest(
     throw new SplitRefundError("Resposta de estorno invalida.", 503);
   }
   if (operation === "payment") {
-    console.info("[Split TEST] Pagamento para estorno:", {
+    console.info(`[Split ${credential.environment}] Pagamento para estorno:`, {
       status: safeCode(body.status),
       statusDetail: safeCode(body.status_detail),
-      liveMode: body.live_mode === false ? false : null,
+      liveMode: typeof body.live_mode === "boolean" ? body.live_mode : null,
       refundedInCents: cents(body.transaction_amount_refunded),
       refundsCount: Array.isArray(body.refunds) ? body.refunds.length : null,
     });
   } else if (operation === "refund") {
-    console.info("[Split TEST] Retorno do estorno:", {
+    console.info(`[Split ${credential.environment}] Retorno do estorno:`, {
       status: safeCode(body.status),
       amountInCents: cents(body.amount),
       possuiId: body.id != null,
@@ -245,11 +265,11 @@ async function readSplitRefundHistory(
   } catch (error) {
     if (!(error instanceof SplitRefundError)) throw error;
     const fallback = readSplitRefundHistoryFallback(
-      provider, error.providerHttpStatus,
+      provider, error.providerHttpStatus, credential.environment,
     );
     if (fallback === null) throw error;
 
-    console.info("[Split TEST] Historico no GET do pagamento:", {
+    console.info(`[Split ${credential.environment}] Historico no GET do pagamento:`, {
       source: "payment.refunds",
       httpHistory: error.providerHttpStatus,
       count: fallback.length,
@@ -258,12 +278,17 @@ async function readSplitRefundHistory(
   }
 }
 
-async function markReview(paymentId: string, providerId: string, reason: string) {
+async function markReview(
+  paymentId: string, providerId: string, credential: Credential, reason: string,
+) {
   await db.payment.updateMany({
     where: { id: paymentId, providerPaymentId: providerId,
-      splitEnvironment: "TEST", status: "APPROVED",
+      splitEnvironment: credential.environment, status: "APPROVED",
+      splitConnectionId: credential.connectionId,
+      splitApplicationId: credential.applicationId,
+      splitSellerUserId: credential.sellerUserId,
       refundRequestedAt: { not: null }, refundIdempotencyKey: { not: null },
-      order: { status: "REFUND_PENDING", paymentIntegration: "CHECKOUT_TRANSPARENT_SPLIT" },
+      order: { restaurantId: credential.restaurantId, status: "REFUND_PENDING", paymentIntegration: "CHECKOUT_TRANSPARENT_SPLIT" },
     },
     data: { refundReviewRequired: true, refundReviewReason: reason },
   });
@@ -281,7 +306,7 @@ export async function reconcileObservedSplitFullRefund(
   provider: unknown,
   observedAt: Date,
 ): Promise<{ recognized: false; refunded: boolean; reconciliationRequired: boolean }> {
-  assertSandbox();
+  assertSplitRuntimeCredential(credential);
   const local = await db.payment.findUniqueOrThrow({ where: { id: paymentId }, include });
   const expected = identity(local, credential);
   if (providerId !== expected.providerId || !matchesSplitRefundIdentity(provider, expected)) {
@@ -291,7 +316,9 @@ export async function reconcileObservedSplitFullRefund(
   if (local.status === "REFUNDED") {
     assertAlreadyRefunded(local);
     // Nao reverte estado financeiro nem cria outro ajuste em uma notificacao antiga.
-    return { recognized: false, refunded: true, reconciliationRequired: record(provider).status !== "refunded" };
+    return { recognized: false, refunded: true, reconciliationRequired:
+      record(provider).status !== "refunded" ||
+      cents(record(provider).transaction_amount_refunded) !== local.amountInCents };
   }
 
   if (!hasReservation(local) || local.status !== "APPROVED" ||
@@ -303,14 +330,14 @@ export async function reconcileObservedSplitFullRefund(
   try {
     history = await readSplitRefundHistory(credential, providerId, provider);
   } catch {
-    await markReview(paymentId, providerId, "Historico do estorno Split ainda indisponivel.");
+    await markReview(paymentId, providerId, credential, "Historico do estorno Split ainda indisponivel.");
     return { recognized: false, refunded: false, reconciliationRequired: true };
   }
 
   const evidence = readConfirmedSplitFullRefund(provider, history, expected);
   if (!evidence) {
-    await markReview(paymentId, providerId, "Estorno Split sem comprovacao integral exata do principal.");
-    console.warn("[Split TEST] Estorno exige revisao do valor ou historico.");
+    await markReview(paymentId, providerId, credential, "Estorno Split sem comprovacao integral exata do principal.");
+    console.warn(`[Split ${credential.environment}] Estorno exige revisao do valor ou historico.`);
     return { recognized: false, refunded: false, reconciliationRequired: true };
   }
 
@@ -374,7 +401,11 @@ export async function reconcileObservedSplitFullRefund(
     });
     const updatedPayment = await tx.payment.updateMany({
       where: { id: current.id, providerPaymentId: providerId, status: "APPROVED",
-        refundedAt: null, refundIdempotencyKey: current.refundIdempotencyKey },
+        refundedAt: null, refundIdempotencyKey: current.refundIdempotencyKey,
+        splitEnvironment: credential.environment,
+        splitConnectionId: credential.connectionId,
+        splitApplicationId: credential.applicationId,
+        splitSellerUserId: credential.sellerUserId },
       data: {
         status: "REFUNDED",
         refundedAt: now,
@@ -398,7 +429,7 @@ export async function reconcileObservedSplitFullRefund(
     return true;
   });
 
-  console.info("[Split TEST] Estorno integral conciliado:", {
+  console.info(`[Split ${credential.environment}] Estorno integral conciliado:`, {
     refunded, amountInCents: evidence.amountInCents,
   });
   return { recognized: false, refunded, reconciliationRequired: !refunded };
@@ -417,10 +448,15 @@ async function consult(
     return { refunded: false };
   }
   if (!matchesSplitRefundIdentity(provider, expected)) {
-    await markReview(local.id, expected.providerId, "Identidade do pagamento divergente.");
+    await markReview(local.id, expected.providerId, credential, "Identidade do pagamento divergente.");
     return { refunded: false };
   }
   if (record(provider).status !== "refunded") {
+    const p = record(provider);
+    if (p.status !== "approved" || cents(p.transaction_amount_refunded) !== 0) {
+      await markReview(local.id, expected.providerId, credential,
+        "Estorno Split parcial, divergente ou ainda nao comprovado.");
+    }
     return { refunded: false };
   }
   return reconcileObservedSplitFullRefund(local.id, expected.providerId, credential, provider, observedAt);
@@ -431,16 +467,13 @@ export async function requestSplitOrderRefund(
   restaurantId: string,
   reason: string,
 ): Promise<{ refunded: boolean }> {
-  if (process.env.MP_SPLIT_REFUNDS_ENABLED !== "true") {
-    throw new SplitRefundError("Estorno Split desativado na homologacao.", 503);
-  }
-  assertSandbox();
+  const config = refundRuntime();
   if (!Number.isSafeInteger(orderId) || orderId <= 0 ||
       reason.trim().length < 3 || reason.trim().length > 500) {
     throw new SplitRefundError("Dados do estorno invalidos.", 400);
   }
 
-  const credential = await getSplitSellerCredential(restaurantId);
+  const credential = await getSplitSellerCredential(restaurantId, config.environment);
   const payments = await db.payment.findMany({
     where: { orderId, order: { restaurantId } }, include, take: 2,
   });
@@ -460,6 +493,7 @@ export async function requestSplitOrderRefund(
     return consult(local, credential);
   }
   if (next !== "RESERVE") throw new SplitRefundError("Pedido indisponivel para estorno Split.");
+  requireRefundEnabled(credential);
   assertCleanCommission(local);
 
   const observedAt = new Date();
@@ -495,6 +529,7 @@ export async function requestSplitOrderRefund(
         (current.providerResponseAt && current.providerResponseAt > observedAt)) {
       throw new SplitRefundError("Pagamento alterado. Consulte antes de estornar.");
     }
+    requireRefundEnabled(credential);
     assertCleanCommission(current);
     const key = randomUUID();
     const now = new Date();
@@ -506,6 +541,10 @@ export async function requestSplitOrderRefund(
     const paymentChanged = await tx.payment.updateMany({
       where: { id: current.id, status: "APPROVED", providerPaymentId: fresh.providerId,
         refundRequestedAt: null, refundIdempotencyKey: null, refundedAt: null,
+        splitEnvironment: credential.environment,
+        splitConnectionId: credential.connectionId,
+        splitApplicationId: credential.applicationId,
+        splitSellerUserId: credential.sellerUserId,
         refundReviewRequired: false },
       data: { refundRequestedAt: now, refundIdempotencyKey: key },
     });
@@ -532,8 +571,8 @@ export async function requestSplitOrderRefund(
   try {
     await providerRequest(credential, expected.providerId, "refund", key);
   } catch {
-    await markReview(reserved.id, expected.providerId, "Solicitacao de estorno ainda nao confirmada.");
-    console.warn("[Split TEST] Estorno aguardando consulta; POST nao sera repetido.");
+    await markReview(reserved.id, expected.providerId, credential, "Solicitacao de estorno ainda nao confirmada.");
+    console.warn(`[Split ${credential.environment}] Estorno aguardando consulta; POST nao sera repetido.`);
   }
 
   return consult(reserved, credential);

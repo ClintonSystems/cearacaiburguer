@@ -2,6 +2,9 @@ import "server-only";
 
 import {
   assertSplitChargeAllowed,
+  assertSplitFinancialOperationAllowed,
+  matchesSplitRuntimeCredential,
+  type SplitFinancialOperation,
   readMercadoPagoOAuthConfig,
 } from "@/lib/mercado-pago-oauth-environment";
 import { getSandboxOAuthConfig } from "@/lib/mercado-pago-oauth-flow";
@@ -47,4 +50,26 @@ export function getSplitWebhookSettings() {
   } catch {
     return { enabled: false, secret: undefined };
   }
+}
+
+
+export function requireSplitFinancialOperation(operation: SplitFinancialOperation) {
+  const config = getSplitRuntimeConfig();
+  assertSplitFinancialOperationAllowed(process.env, operation);
+  return config;
+}
+
+// Leitura e conciliacao permanecem permitidas quando uma nova mutacao
+// esta desativada. Cada chamada remota verifica identidade e ambiente.
+export function assertSplitRuntimeCredential(
+  credential: Parameters<typeof matchesSplitRuntimeCredential>[1],
+  operation?: SplitFinancialOperation,
+) {
+  const config = operation
+    ? requireSplitFinancialOperation(operation)
+    : getSplitRuntimeConfig();
+  if (!matchesSplitRuntimeCredential(config, credential)) {
+    throw new Error("Credencial financeira Split divergente.");
+  }
+  return config;
 }

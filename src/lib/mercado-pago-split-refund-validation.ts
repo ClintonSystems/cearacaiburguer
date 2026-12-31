@@ -1,7 +1,9 @@
+import { matchesProviderEnvironment, type MercadoPagoEnvironment } from "./mercado-pago-oauth-environment";
 import { cents, record, validateSplitFee, validateSplitPaidAmount } from "./mercado-pago-split-validation";
 import { isValidCardInstallments } from "./card-installments";
 
 export type SplitRefundIdentity = {
+  environment: MercadoPagoEnvironment;
   paymentId: string;
   providerId: string;
   sellerUserId: string;
@@ -33,11 +35,21 @@ export function matchesSplitRefundIdentity(
       p.installments === stored.installments &&
       isValidCardInstallments(stored.payment_type_id, stored.installments);
 
+  // Em producao, a reserva criada pelo checkout tambem precisa provar
+  // exatamente quais valores e referencia foram enviados originalmente.
+  const frozenRequestMatches = expected.environment !== "PRODUCTION" ||
+    (stored.external_reference === expected.paymentId &&
+      cents(stored.transaction_amount) === expected.amountInCents &&
+      cents(stored.application_fee) === expected.feeInCents &&
+      (expected.method !== "PIX" ||
+        (stored.payment_method_id === "pix" && stored.payment_type_id === "bank_transfer")));
+
   return (
+    frozenRequestMatches &&
     numericId(p.id) === expected.providerId &&
     p.external_reference === expected.paymentId &&
     numericId(p.collector_id) === expected.sellerUserId &&
-    p.live_mode === false &&
+    matchesProviderEnvironment(p.live_mode, expected.environment) &&
     p.currency_id === "BRL" &&
     Number.isSafeInteger(expected.amountInCents) &&
     expected.amountInCents > 0 &&
@@ -57,9 +69,10 @@ export function matchesSplitRefundIdentity(
 export function readSplitRefundHistoryFallback(
   payment: unknown,
   httpStatus: number | undefined,
+  environment: MercadoPagoEnvironment,
 ): unknown[] | null {
   const provider = record(payment);
-  if (httpStatus !== 405 || provider.live_mode !== false ||
+  if (environment !== "TEST" || httpStatus !== 405 || provider.live_mode !== false ||
       !Array.isArray(provider.refunds)) return null;
   return provider.refunds;
 }
@@ -108,6 +121,18 @@ export function readConfirmedSplitFullRefund(
       item.status !== "approved" ||
       (item.adjustment_amount != null && cents(item.adjustment_amount) !== 0) ||
       cents(item.amount) !== expected.amountInCents) return null;
+
+  // Quando o pagamento produtivo tambem relata seus reembolsos, nao
+  // finalize com fontes contraditorias. A consulta dedicada continua
+  // obrigatoria para producao; campos opcionais do resumo nao a substituem.
+  if (expected.environment === "PRODUCTION" && p.refunds != null) {
+    if (!Array.isArray(p.refunds) || p.refunds.length !== 1) return null;
+    const embedded = record(p.refunds[0]);
+    if (numericId(embedded.id) !== id ||
+        cents(embedded.amount) !== expected.amountInCents ||
+        (embedded.payment_id != null && numericId(embedded.payment_id) !== expected.providerId) ||
+        (embedded.status != null && embedded.status !== "approved")) return null;
+  }
 
   return { id, amountInCents: expected.amountInCents };
 }

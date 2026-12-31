@@ -312,7 +312,6 @@ async function applySplitProviderPayment(
 
   // Concilia estornos integrais solicitados localmente.
   if (
-    credential.environment === "TEST" &&
     provider.status === "refunded" &&
     reserved.refundRequestedAt &&
     reserved.refundIdempotencyKey

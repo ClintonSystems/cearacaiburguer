@@ -3,6 +3,8 @@ import test from "node:test";
 
 import {
   assertSplitChargeAllowed,
+  assertSplitFinancialOperationAllowed,
+  matchesSplitRuntimeCredential,
   matchesProviderEnvironment,
   matchesSplitCredentialPrefix,
   readMercadoPagoOAuthConfig,
@@ -160,4 +162,90 @@ test("webhook de producao exige pagamento real, identidade e moeda corretas", ()
     assert.throws(() => readSplitWebhookReference({ ...provider, ...changes }, "12345", "456", "PRODUCTION"));
   }
   assert.throws(() => readSplitWebhookReference(provider, "12345", "456", "TEST"));
+});
+
+const reversal = {
+  ...production,
+  MP_SPLIT_WEBHOOK_ENABLED: "true",
+  MP_SPLIT_PRODUCTION_REFUNDS_ENABLED: "true",
+  MP_SPLIT_REFUNDS_ENABLED: "true",
+};
+const pixCancel = {
+  ...production,
+  MP_SPLIT_WEBHOOK_ENABLED: "true",
+  MP_SPLIT_PRODUCTION_PIX_CANCEL_ENABLED: "true",
+  MP_SPLIT_PIX_CANCEL_ENABLED: "true",
+};
+
+test("estorno produtivo requer autorizacao dupla sem depender de vendas ativas", () => {
+  assert.doesNotThrow(() => assertSplitFinancialOperationAllowed(reversal, "refund"));
+  assert.throws(() => assertSplitFinancialOperationAllowed(reversal, "pixCancel"));
+  assert.throws(() => assertSplitChargeAllowed(reversal, 1680));
+});
+
+test("cancelamento Pix produtivo requer autorizacao dupla independente", () => {
+  assert.doesNotThrow(() => assertSplitFinancialOperationAllowed(pixCancel, "pixCancel"));
+  assert.throws(() => assertSplitFinancialOperationAllowed(pixCancel, "refund"));
+  assert.throws(() => assertSplitChargeAllowed(pixCancel, 1680));
+});
+
+test("estorno e cancelamento habilitados nao removem trava de novas cobrancas", () => {
+  const both = {...pilot,
+    MP_SPLIT_PRODUCTION_REFUNDS_ENABLED: "true", MP_SPLIT_REFUNDS_ENABLED: "true",
+    MP_SPLIT_PRODUCTION_PIX_CANCEL_ENABLED: "true", MP_SPLIT_PIX_CANCEL_ENABLED: "true",
+  };
+  assert.doesNotThrow(() => assertSplitFinancialOperationAllowed(both, "refund"));
+  assert.doesNotThrow(() => assertSplitFinancialOperationAllowed(both, "pixCancel"));
+  assert.throws(() => assertSplitChargeAllowed(both, 1680), /bloqueadas nesta etapa/);
+});
+
+for (const [operation, env, base, productionFlag] of [
+  ["refund", reversal, "MP_SPLIT_REFUNDS_ENABLED", "MP_SPLIT_PRODUCTION_REFUNDS_ENABLED"],
+  ["pixCancel", pixCancel, "MP_SPLIT_PIX_CANCEL_ENABLED", "MP_SPLIT_PRODUCTION_PIX_CANCEL_ENABLED"],
+] as const) {
+  test(operation + ": bloqueia as flags ausentes, falsas ou invalidas", () => {
+    for (const key of [base, productionFlag, "MP_SPLIT_WEBHOOK_ENABLED", "MP_SPLIT_PRODUCTION_PROCESSING_ENABLED"]) {
+      for (const value of [undefined, "false", "TRUE"]) {
+        assert.throws(() => assertSplitFinancialOperationAllowed({...env, [key]: value}, operation));
+      }
+    }
+  });
+
+  test(operation + ": permite consulta depois de desligar mutacoes", () => {
+    const stopped = {...env, [base]: "false"};
+    assert.equal(readMercadoPagoOAuthConfig(stopped, "processing").environment, "PRODUCTION");
+    assert.throws(() => assertSplitFinancialOperationAllowed(stopped, operation));
+  });
+
+  test(operation + ": bloqueia OAuth de cadastro, flags legadas e banco errado", () => {
+    for (const changes of [
+      {MP_SPLIT_PRODUCTION_OAUTH_ENABLED: "true"},
+      {MP_REFUNDS_ENABLED: "true"},
+      {MP_PIX_CANCEL_ENABLED: "true"},
+      {MP_PIX_TEST_APPROVAL: "true"},
+      {DATABASE_URL: "postgresql://fixture:fixture@ep-other-pooler.sa-east-1.aws.neon.tech/neondb?sslmode=require"},
+    ]) {
+      assert.throws(() => assertSplitFinancialOperationAllowed({...env, ...changes}, operation));
+    }
+  });
+}
+
+test("TEST conserva as flags de operacao existentes", () => {
+  const sandbox = { MP_SPLIT_ENVIRONMENT: "TEST", MP_SPLIT_REFUNDS_ENABLED: "true", MP_SPLIT_PIX_CANCEL_ENABLED: "false" };
+  assert.doesNotThrow(() => assertSplitFinancialOperationAllowed(sandbox, "refund"));
+  assert.throws(() => assertSplitFinancialOperationAllowed(sandbox, "pixCancel"));
+  assert.throws(() => assertSplitFinancialOperationAllowed({...sandbox, MP_SPLIT_ENVIRONMENT: "OTHER"}, "refund"));
+});
+
+test("credencial remota precisa corresponder ao ambiente, aplicacao e vendedor configurados", () => {
+  const config = readMercadoPagoOAuthConfig(reversal, "processing");
+  const credential = { environment: "PRODUCTION", applicationId: config.applicationId,
+    sellerUserId: config.expectedSellerUserId, accessToken: "APP_USR-fixture" };
+  assert.equal(matchesSplitRuntimeCredential(config, credential), true);
+  for (const changes of [
+    {environment: "TEST"}, {environment: "other"}, {applicationId: "1234"},
+    {sellerUserId: "123"}, {accessToken: "TEST-fixture"}, {accessToken: null},
+  ]) {
+    assert.equal(matchesSplitRuntimeCredential(config, {...credential, ...changes}), false);
+  }
 });

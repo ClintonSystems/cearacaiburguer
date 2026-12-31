@@ -3,6 +3,9 @@
 Base: commit 3bb0ae5 e migration de public key produtiva (etapa 1).
 Nao ha nova migration nesta etapa.
 
+Registro historico da etapa 2. A etapa 3 esta em
+[operacoes produtivas](mercado-pago-split-production-operations.md).
+
 ## Estado seguro
 
 - O cadastro OAuth de producao continua separado do processamento.

@@ -1,6 +1,8 @@
+import { matchesProviderEnvironment, type MercadoPagoEnvironment } from "./mercado-pago-oauth-environment";
 import { cents, record, validateSplitFee } from "./mercado-pago-split-validation";
 
 export type SplitPixCancellationIdentity = {
+  environment: MercadoPagoEnvironment;
   paymentId: string;
   providerId: string;
   sellerUserId: string;
@@ -29,7 +31,7 @@ export function classifySplitPixCancellation(
     numericId(p.id) !== expected.providerId ||
     numericId(p.collector_id) !== expected.sellerUserId ||
     p.external_reference !== expected.paymentId ||
-    p.live_mode !== false ||
+    !matchesProviderEnvironment(p.live_mode, expected.environment) ||
     p.currency_id !== "BRL" ||
     p.payment_method_id !== "pix" ||
     p.payment_type_id !== "bank_transfer" ||

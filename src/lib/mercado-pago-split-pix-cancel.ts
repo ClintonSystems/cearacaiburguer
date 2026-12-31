@@ -2,7 +2,8 @@ import "server-only";
 
 import { Prisma } from "@prisma/client";
 
-import { getSandboxOAuthConfig } from "@/lib/mercado-pago-oauth-flow";
+import { matchesSplitCredentialPrefix } from "@/lib/mercado-pago-oauth-environment";
+import { assertSplitRuntimeCredential, requireSplitFinancialOperation } from "@/lib/mercado-pago-split-runtime";
 import { getSplitSellerCredential } from "@/lib/mercado-pago-split-connection";
 import {
   classifySplitPixCancellation,
@@ -25,7 +26,7 @@ export class SplitPixCancellationError extends Error {
 }
 
 type Input = { orderId: number; restaurantId: string; reason: string };
-type Config = ReturnType<typeof getSandboxOAuthConfig>;
+type Config = ReturnType<typeof requireSplitFinancialOperation>;
 type Credential = Awaited<ReturnType<typeof getSplitSellerCredential>>;
 
 const include = {
@@ -40,14 +41,14 @@ type LocalOrder = Prisma.OrderGetPayload<{ include: typeof include }>;
 type LocalPayment = LocalOrder["payments"][number];
 
 function requireEnabled(): Config {
-  if (process.env.MP_SPLIT_PIX_CANCEL_ENABLED !== "true") {
+  try {
+    return requireSplitFinancialOperation("pixCancel");
+  } catch {
     throw new SplitPixCancellationError(
-      "Cancelamento de Pix Split desativado.",
+      "Cancelamento de Pix Split desativado ou ambiente indisponivel.",
       503,
     );
   }
-  // Banco isolado, NODE_ENV=development, APP e vendedor autorizados de TEST.
-  return getSandboxOAuthConfig();
 }
 
 async function serializable<T>(
@@ -131,7 +132,7 @@ function assertLocal(order: LocalOrder, input: Input, config: Config) {
     (payment.method !== "PIX" ||
       payment.currency !== "BRL" ||
       payment.amountInCents !== amount ||
-      payment.splitEnvironment !== "TEST" ||
+      payment.splitEnvironment !== config.environment ||
       !payment.splitConnectionId ||
       payment.splitApplicationId !== config.applicationId ||
       payment.splitSellerUserId !== config.expectedSellerUserId ||
@@ -205,6 +206,8 @@ function remoteIdentity(
     !providerId ||
     !/^[1-9]\d{0,31}$/.test(providerId) ||
     !payment.submissionStartedAt ||
+    payment.splitEnvironment !== credential.environment ||
+    !matchesSplitCredentialPrefix(credential.accessToken, credential.environment) ||
     payment.splitConnectionId !== credential.connectionId ||
     payment.splitApplicationId !== credential.applicationId ||
     payment.splitSellerUserId !== credential.sellerUserId ||
@@ -220,6 +223,7 @@ function remoteIdentity(
     );
 
   return {
+    environment: credential.environment,
     paymentId: payment.id,
     providerId,
     sellerUserId: credential.sellerUserId,
@@ -233,13 +237,18 @@ async function providerRequest(
   providerId: string,
   method: "GET" | "PUT",
 ): Promise<unknown> {
-  requireEnabled();
-  if (
-    credential.environment !== "TEST" ||
-    !/^TEST-\S+$/.test(credential.accessToken) ||
-    !/^[1-9]\d{0,31}$/.test(providerId)
-  ) {
-    throw new SplitPixCancellationError("Credencial Pix invalida.");
+  if (!/^[1-9]\d{0,31}$/.test(providerId)) {
+    throw new SplitPixCancellationError("Identificador Pix invalido.");
+  }
+  assertSplitRuntimeCredential(credential);
+  if (method === "PUT") {
+    assertSplitRuntimeCredential(credential, "pixCancel");
+    const fresh = await getSplitSellerCredential(credential.restaurantId, credential.environment);
+    if (fresh.connectionId !== credential.connectionId) {
+      throw new SplitPixCancellationError("Conexao Pix alterada.");
+    }
+    assertSplitRuntimeCredential(fresh, "pixCancel");
+    credential = fresh;
   }
   const response = await fetch(
     `https://api.mercadopago.com/v1/payments/${providerId}`,
@@ -264,7 +273,7 @@ async function providerRequest(
     typeof value === "string" && /^[a-zA-Z0-9_.-]{1,80}$/.test(value)
       ? value
       : null;
-  console.info("[Split TEST] Cancelamento Pix API:", {
+  console.info(`[Split ${credential.environment}] Cancelamento Pix API:`, {
     method,
     http: response.status,
     status: safeCode(p.status),
@@ -333,7 +342,7 @@ async function finishOrder(
   });
   if (changed.count !== 1)
     throw new SplitPixCancellationError("Pedido Pix alterado.");
-  // Nesta fase de TEST nao ha envio automatico de WhatsApp.
+  // Nao ha envio automatico de WhatsApp nesta etapa.
 }
 
 export async function cancelUnpaidSplitPix(
@@ -365,6 +374,9 @@ export async function cancelUnpaidSplitPix(
         "Pedido indisponivel para cancelar Pix.",
       );
     if (next === "LOCAL") {
+      if (requireEnabled().environment !== config.environment) {
+        throw new SplitPixCancellationError("Ambiente Pix alterado.");
+      }
       if (order.commission && order.commission.status !== "PENDING") {
         throw new SplitPixCancellationError("Comissao Pix exige revisao.");
       }
@@ -379,6 +391,10 @@ export async function cancelUnpaidSplitPix(
             payerEmail: null,
             providerPaymentId: null,
             providerOrderId: null,
+            splitEnvironment: config.environment,
+            splitConnectionId: payment.splitConnectionId,
+            splitApplicationId: payment.splitApplicationId,
+            splitSellerUserId: payment.splitSellerUserId,
           },
           data: {
             status: "CANCELED",
@@ -412,12 +428,12 @@ export async function cancelUnpaidSplitPix(
     try {
       await reconcileSplitPayment(payment.id);
     } catch {
-      console.warn("[Split TEST] Pix com envio ainda nao conciliado.");
+      console.warn(`[Split ${config.environment}] Pix com envio ainda nao conciliado.`);
     }
     return { canceled: false };
   }
 
-  const credential = await getSplitSellerCredential(input.restaurantId);
+  const credential = await getSplitSellerCredential(input.restaurantId, config.environment);
   if (credential.restaurantId !== input.restaurantId) {
     throw new SplitPixCancellationError("Vendedor Pix divergente.");
   }
@@ -452,7 +468,7 @@ export async function cancelUnpaidSplitPix(
     try {
       await providerRequest(credential, expected.providerId, "PUT");
     } catch {
-      console.warn("[Split TEST] PUT Pix ainda nao confirmado; consultando.");
+      console.warn(`[Split ${credential.environment}] PUT Pix ainda nao confirmado; consultando.`);
     }
     observedAt = new Date();
     try {
@@ -467,7 +483,7 @@ export async function cancelUnpaidSplitPix(
     try {
       await reconcileSplitPayment(payment.id, expected.providerId);
     } catch {
-      console.warn("[Split TEST] Pix pago exige conciliacao.");
+      console.warn(`[Split ${credential.environment}] Pix pago exige conciliacao.`);
     }
     throw new SplitPixCancellationError(
       "Pix pago ou alterado. Consulte o pedido; nao cancele como nao pago.",
@@ -512,6 +528,10 @@ export async function cancelUnpaidSplitPix(
         approvedAt: null,
         providerPaymentId: expected.providerId,
         providerOrderId: null,
+        splitEnvironment: credential.environment,
+        splitConnectionId: credential.connectionId,
+        splitApplicationId: credential.applicationId,
+        splitSellerUserId: credential.sellerUserId,
       },
       data: {
         status: confirmedStatus,
@@ -530,7 +550,7 @@ export async function cancelUnpaidSplitPix(
     return true;
   });
 
-  console.info("[Split TEST] Cancelamento Pix conciliado:", {
+  console.info(`[Split ${credential.environment}] Cancelamento Pix conciliado:`, {
     canceled,
     status: confirmedStatus,
   });

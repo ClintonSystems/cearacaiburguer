@@ -8,6 +8,7 @@ import {
 } from "../../src/lib/mercado-pago-split-pix-cancel-validation";
 
 const expected: SplitPixCancellationIdentity = {
+  environment: "TEST",
   paymentId: "local-pix",
   providerId: "123456789",
   sellerUserId: "987654321",
@@ -197,3 +198,37 @@ for (const [name, change] of [
     assert.equal(classifySplitPixCancellation({ ...canceled, transaction_details: details }, expected), "UNCONFIRMED");
   });
 }
+
+const liveExpected: SplitPixCancellationIdentity = {...expected, environment: "PRODUCTION"};
+const livePending = {...pending, live_mode: true};
+const liveCanceled = {...canceled, live_mode: true};
+
+test("Pix produtivo pendente pode ser cancelado somente com identidade real", () => {
+  assert.equal(classifySplitPixCancellation(livePending, liveExpected), "PENDING");
+  assert.equal(classifySplitPixCancellation(liveCanceled, liveExpected), "CANCELED");
+  assert.equal(classifySplitPixCancellation(pending, liveExpected), "INVALID");
+  assert.equal(classifySplitPixCancellation(liveCanceled, expected), "INVALID");
+});
+
+test("Pix produtivo exige ambiente, vendedor, referencia, valor e moeda corretos", () => {
+  for (const changes of [
+    {live_mode: undefined}, {live_mode: "true"}, {collector_id: 9},
+    {external_reference: "other"}, {id: 9}, {currency_id: "USD"},
+    {transaction_amount: 16.79},
+  ]) {
+    assert.equal(classifySplitPixCancellation({...livePending, ...changes}, liveExpected), "INVALID");
+    assert.equal(classifySplitPixCancellation({...liveCanceled, ...changes}, liveExpected), "INVALID");
+  }
+});
+
+test("Pix produtivo pago ou com evidencia de recebimento nao admite cancelamento", () => {
+  assert.equal(classifySplitPixCancellation({...livePending, status: "approved"}, liveExpected), "PAID");
+  assert.equal(classifySplitPixCancellation({...liveCanceled, date_approved: "2026-12-31"}, liveExpected), "UNCONFIRMED");
+  assert.equal(classifySplitPixCancellation({...liveCanceled, transaction_details: {...pending.transaction_details, net_received_amount: 1}}, liveExpected), "UNCONFIRMED");
+  assert.equal(classifySplitPixCancellation({...liveCanceled, refunds: [{id: 9}]}, liveExpected), "UNCONFIRMED");
+});
+
+test("Pix produtivo sem dados necessarios continua em verificacao", () => {
+  assert.equal(classifySplitPixCancellation({...livePending, transaction_details: {}}, liveExpected), "UNCONFIRMED");
+  assert.equal(classifySplitPixCancellation({...liveCanceled, refunds: null}, liveExpected), "UNCONFIRMED");
+});

@@ -106,11 +106,28 @@ function assertProductionBase(env: EnvironmentVariables) {
   }
 }
 
+const FINANCIAL_OPERATIONS = {
+  refund: ["MP_SPLIT_REFUNDS_ENABLED", "MP_SPLIT_PRODUCTION_REFUNDS_ENABLED"],
+  pixCancel: ["MP_SPLIT_PIX_CANCEL_ENABLED", "MP_SPLIT_PRODUCTION_PIX_CANCEL_ENABLED"],
+} as const;
+
+export type SplitFinancialOperation = keyof typeof FINANCIAL_OPERATIONS;
+
+function validProductionFinancialFlags(env: EnvironmentVariables): boolean {
+  return Object.values(FINANCIAL_OPERATIONS).every(([base, production]) =>
+    (env[base] === "false" || env[base] === "true") &&
+    (env[production] === undefined || env[production] === "false" ||
+      env[production] === "true") &&
+    (env[base] !== "true" || env[production] === "true"),
+  );
+}
+
 function assertProductionEnrollment(env: EnvironmentVariables) {
   if (
     env.MP_SPLIT_PRODUCTION_OAUTH_ENABLED !== "true" ||
     env.MP_SPLIT_PRODUCTION_PROCESSING_ENABLED === "true" ||
     env.MP_SPLIT_PRODUCTION_CHARGES_ENABLED === "true" ||
+    Object.values(FINANCIAL_OPERATIONS).some(([, flag]) => env[flag] === "true") ||
     env.MP_ACCESS_TOKEN !== "disabled-for-oauth-enrollment" ||
     (env.MP_TRANSPARENT_ACCESS_TOKEN &&
       env.MP_TRANSPARENT_ACCESS_TOKEN !== "disabled-for-oauth-enrollment") ||
@@ -133,8 +150,7 @@ function assertProductionProcessing(env: EnvironmentVariables) {
     env.MP_REFUNDS_ENABLED !== "false" ||
     env.MP_PIX_CANCEL_ENABLED !== "false" ||
     env.MP_PIX_TEST_APPROVAL !== "false" ||
-    env.MP_SPLIT_REFUNDS_ENABLED !== "false" ||
-    env.MP_SPLIT_PIX_CANCEL_ENABLED !== "false" ||
+    !validProductionFinancialFlags(env) ||
     env.WHATSAPP_ENABLED !== "false" ||
     !secret || !/^[^\s]{32,512}$/.test(secret) ||
     secret === env.MP_SPLIT_WEBHOOK_SECRET
@@ -361,4 +377,38 @@ export function selectSplitPublicKey(
     ? connection.productionPublicKey : connection.testPublicKey;
   if (other !== null || !matchesSplitCredentialPrefix(key, environment)) return null;
   return key;
+}
+
+
+/** Operacoes de saida independentes da flag de novas cobrancas.
+ * Uma parada de vendas nao deve impedir devolver valores ja recebidos. */
+export function assertSplitFinancialOperationAllowed(
+  env: EnvironmentVariables,
+  operation: SplitFinancialOperation,
+): void {
+  if (operation !== "refund" && operation !== "pixCancel") {
+    throw new Error("Operacao financeira Split invalida.");
+  }
+  const flags = FINANCIAL_OPERATIONS[operation];
+  if (env[flags[0]] !== "true") {
+    throw new Error("Operacao financeira Split desativada.");
+  }
+  if (env.MP_SPLIT_ENVIRONMENT === "TEST") return;
+
+  const config = readMercadoPagoOAuthConfig(env, "processing");
+  if (config.environment !== "PRODUCTION" ||
+      env[flags[1]] !== "true" ||
+      env.MP_SPLIT_WEBHOOK_ENABLED !== "true") {
+    throw new Error("Operacao financeira Split de producao desativada.");
+  }
+}
+
+export function matchesSplitRuntimeCredential(
+  config: Pick<MercadoPagoOAuthConfig, "environment" | "applicationId" | "expectedSellerUserId">,
+  credential: { environment: string; applicationId: string; sellerUserId: string; accessToken: unknown },
+): boolean {
+  return credential.environment === config.environment &&
+    credential.applicationId === config.applicationId &&
+    credential.sellerUserId === config.expectedSellerUserId &&
+    matchesSplitCredentialPrefix(credential.accessToken, config.environment);
 }

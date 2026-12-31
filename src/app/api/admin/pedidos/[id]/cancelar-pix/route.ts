@@ -63,6 +63,13 @@ export async function POST(request: Request, context: RouteContext) {
     }
 
     const input = { orderId, restaurantId: restaurant.id, reason };
+    if (process.env.MP_SPLIT_ENVIRONMENT === "PRODUCTION" &&
+        order.paymentIntegration !== "CHECKOUT_TRANSPARENT_SPLIT") {
+      return NextResponse.json(
+        { error: "Operacao legada indisponivel no ambiente Split de producao." }, { status: 503 },
+      );
+    }
+
     const result = order.paymentIntegration === "CHECKOUT_TRANSPARENT_SPLIT"
       ? await cancelUnpaidSplitPix(input)
       : await cancelUnpaidTransparentPix(input);

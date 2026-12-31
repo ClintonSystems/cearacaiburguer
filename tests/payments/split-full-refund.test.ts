@@ -11,6 +11,7 @@ import {
 } from "../../src/lib/mercado-pago-split-refund-validation";
 
 const expected: SplitRefundIdentity = {
+  environment: "TEST",
   paymentId: "local-payment",
   providerId: "123456789",
   sellerUserId: "7654321",
@@ -199,40 +200,40 @@ test("estorno integral ja confirmado e idempotente", () => {
 });
 
 test("405 permite lista vazia explicita no pagamento TEST", () => {
-  const history = readSplitRefundHistoryFallback(approved, 405);
+  const history = readSplitRefundHistoryFallback(approved, 405, "TEST");
   assert.deepEqual(history, []);
   assert.equal(canRequestSplitFullRefund(approved, history, expected), true);
 });
 
 test("405 com lista ausente, nula ou malformada continua bloqueado", () => {
   for (const refunds of [undefined, null, {}, "[]"]) {
-    assert.equal(readSplitRefundHistoryFallback({ ...approved, refunds }, 405), null);
+    assert.equal(readSplitRefundHistoryFallback({ ...approved, refunds }, 405, "TEST"), null);
   }
 });
 
 test("outros erros HTTP nao permitem alternativa", () => {
   for (const status of [undefined, 400, 401, 403, 404, 429, 500, 503]) {
-    assert.equal(readSplitRefundHistoryFallback(approved, status), null);
+    assert.equal(readSplitRefundHistoryFallback(approved, status, "TEST"), null);
   }
 });
 
 test("405 nao permite alternativa em producao ou ambiente desconhecido", () => {
   for (const live_mode of [undefined, null, true, "false"]) {
-    assert.equal(readSplitRefundHistoryFallback({ ...approved, live_mode }, 405), null);
+    assert.equal(readSplitRefundHistoryFallback({ ...approved, live_mode }, 405, "TEST"), null);
   }
 });
 
 test("405 nao esconde devolucao anterior", () => {
   const provider = { ...approved, refunds: [refund] };
-  const history = readSplitRefundHistoryFallback(provider, 405);
+  const history = readSplitRefundHistoryFallback(provider, 405, "TEST");
   assert.equal(canRequestSplitFullRefund(provider, history, expected), false);
   assert.equal(canRequestSplitFullRefund({ ...approved, transaction_amount_refunded: 1 },
-    readSplitRefundHistoryFallback(approved, 405), expected), false);
+    readSplitRefundHistoryFallback(approved, 405, "TEST"), expected), false);
 });
 
 test("405 confirma somente reembolso com evidencia completa no GET", () => {
   const provider = { ...refunded, refunds: [refund] };
-  const history = readSplitRefundHistoryFallback(provider, 405);
+  const history = readSplitRefundHistoryFallback(provider, 405, "TEST");
   assert.deepEqual(readConfirmedSplitFullRefund(provider, history, expected),
     { id: "900123", amountInCents: 1680 });
 });
@@ -244,7 +245,87 @@ test("405 nao confirma estorno com id, valor ou status divergente", () => {
     { id: refund.id },
   ]) {
     const provider = { ...refunded, refunds: [changed] };
-    const history = readSplitRefundHistoryFallback(provider, 405);
+    const history = readSplitRefundHistoryFallback(provider, 405, "TEST");
     assert.equal(readConfirmedSplitFullRefund(provider, history, expected), null);
   }
+});
+
+const expectedProduction: SplitRefundIdentity = {
+  ...expected, environment: "PRODUCTION",
+  requestPayload: {
+    ...(expected.requestPayload as Record<string, unknown>),
+    external_reference: expected.paymentId,
+    transaction_amount: 16.8,
+    application_fee: 1.8,
+  },
+};
+const liveApproved = { ...approved, live_mode: true };
+const liveRefunded = { ...refunded, live_mode: true, refunds: [refund] };
+
+test("estorno produtivo exige ambiente real e historico consultado", () => {
+  assert.equal(canRequestSplitFullRefund(liveApproved, [], expectedProduction), true);
+  assert.equal(canRequestSplitFullRefund(approved, [], expectedProduction), false);
+  assert.equal(canRequestSplitFullRefund(liveApproved, [], expected), false);
+  assert.deepEqual(readConfirmedSplitFullRefund(liveRefunded, [refund], expectedProduction),
+    {id: "900123", amountInCents: 1680});
+  assert.equal(readConfirmedSplitFullRefund(refunded, [refund], expectedProduction), null);
+});
+
+test("estorno produtivo bloqueia ambiente nao comprovado e divergencias de identidade", () => {
+  for (const changes of [
+    {live_mode: undefined}, {live_mode: "true"}, {collector_id: 9},
+    {external_reference: "other"}, {id: 9}, {currency_id: "USD"},
+    {transaction_amount: 16.79}, {installments: 1},
+  ]) {
+    assert.equal(canRequestSplitFullRefund({...liveApproved, ...changes}, [], expectedProduction), false);
+    assert.equal(readConfirmedSplitFullRefund({...liveRefunded, ...changes}, [refund], expectedProduction), null);
+  }
+});
+
+test("estorno produtivo parcial ou historico incompleto nao cancela pedido", () => {
+  assert.equal(canRequestSplitFullRefund({...liveApproved, transaction_amount_refunded: 1}, [], expectedProduction), false);
+  assert.equal(canRequestSplitFullRefund(liveApproved, null, expectedProduction), false);
+  assert.equal(readConfirmedSplitFullRefund({...liveRefunded, transaction_amount_refunded: 10}, [refund], expectedProduction), null);
+  assert.equal(readConfirmedSplitFullRefund(liveRefunded, [{...refund, amount: 10}], expectedProduction), null);
+  assert.equal(readConfirmedSplitFullRefund(liveRefunded, [{...refund, status: "pending"}], expectedProduction), null);
+});
+
+test("405 nunca utiliza lista alternativa no ambiente produtivo", () => {
+  assert.equal(readSplitRefundHistoryFallback(liveApproved, 405, "PRODUCTION"), null);
+  assert.equal(readSplitRefundHistoryFallback(approved, 405, "PRODUCTION"), null);
+  assert.equal(readSplitRefundHistoryFallback({...liveRefunded, refunds: [refund]}, 405, "PRODUCTION"), null);
+});
+
+test("estorno produtivo exige reserva financeira original coerente", () => {
+  for (const requestPayload of [
+    null,
+    {...expectedProduction.requestPayload as Record<string, unknown>, external_reference: "other"},
+    {...expectedProduction.requestPayload as Record<string, unknown>, transaction_amount: 16.79},
+    {...expectedProduction.requestPayload as Record<string, unknown>, application_fee: 1.79},
+  ]) {
+    const wrong = {...expectedProduction, requestPayload};
+    assert.equal(canRequestSplitFullRefund(liveApproved, [], wrong), false);
+    assert.equal(readConfirmedSplitFullRefund(liveRefunded, [refund], wrong), null);
+  }
+});
+
+test("estorno produtivo bloqueia fontes de historico contraditorias", () => {
+  for (const refunds of [[], {}, [refund, refund], [{...refund, id: 9}],
+    [{...refund, amount: 16.79}], [{...refund, payment_id: 9}], [{...refund, status: "pending"}]]) {
+    assert.equal(readConfirmedSplitFullRefund({...liveRefunded, refunds}, [refund], expectedProduction), null);
+  }
+  assert.deepEqual(readConfirmedSplitFullRefund({...liveRefunded, refunds: undefined}, [refund], expectedProduction),
+    {id: "900123", amountInCents: 1680});
+});
+
+test("estorno integral de Pix produtivo confirma o principal sem exigir dados de cartao", () => {
+  const pix = {...expectedProduction, method: "PIX",
+    requestPayload: {external_reference: expected.paymentId, transaction_amount: 16.8, application_fee: 1.8,
+      payment_method_id: "pix", payment_type_id: "bank_transfer"}};
+  const provider = {...liveApproved, payment_method_id: "pix", payment_type_id: "bank_transfer",
+    transaction_details: {total_paid_amount: 16.8}, charges_details: []};
+  assert.equal(canRequestSplitFullRefund(provider, [], pix), true);
+  assert.deepEqual(readConfirmedSplitFullRefund({...provider, status: "refunded", status_detail: "refunded",
+    transaction_amount_refunded: 16.8, refunds: [refund]}, [refund], pix),
+    {id: "900123", amountInCents: 1680});
 });
