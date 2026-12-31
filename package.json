@@ -7,7 +7,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "typecheck": "tsc --noEmit",
+    "test:pricing": "tsx --test tests/pricing/*.test.mjs",
+    "test:split": "tsx --test tests/payments/split-fees.test.ts tests/payments/split-amounts.test.ts tests/payments/split-reconciliation.test.ts tests/payments/split-webhook.test.ts",
+    "test:unit": "npm run test:pricing && npm run test:split",
+    "check": "npm run typecheck && npm run test:unit"
   },
   "prisma": {
     "seed": "ts-node ./prisma/seed.ts"
