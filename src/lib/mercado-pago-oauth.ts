@@ -1,66 +1,17 @@
 import "server-only";
 
-export interface MercadoPagoOAuthConfig {
-  environment: "TEST";
-  applicationId: string;
-  clientSecret: string;
-  redirectUri: string;
-  restaurantSlug: string;
-  expectedSellerUserId: string;
-}
+import {
+  isOAuthCredential as isCredential,
+  matchesOAuthCredentialEnvironment,
+  readMercadoPagoOAuthConfig,
+  validateOAuthResponse,
+  type MercadoPagoOAuthConfig,
+} from "./mercado-pago-oauth-environment";
+
+export type { MercadoPagoOAuthConfig } from "./mercado-pago-oauth-environment";
 
 export function getMercadoPagoOAuthConfig(): MercadoPagoOAuthConfig {
-  if (
-    process.env.MP_SPLIT_OAUTH_ENABLED !== "true" ||
-    process.env.MP_SPLIT_ENVIRONMENT !== "TEST"
-  ) {
-    throw new Error("OAuth de homologação desativado.");
-  }
-
-  const applicationId =
-    process.env.MP_SPLIT_CLIENT_ID?.trim() ?? "";
-
-  const clientSecret =
-    process.env.MP_SPLIT_CLIENT_SECRET?.trim() ?? "";
-
-  const redirectUri =
-    process.env.MP_SPLIT_REDIRECT_URI?.trim() ?? "";
-
-  const restaurantSlug =
-    process.env.MP_SPLIT_RESTAURANT_SLUG?.trim() ?? "";
-
-  const expectedSellerUserId =
-    process.env.MP_SPLIT_TEST_SELLER_ID?.trim() ?? "";
-
-  if (
-    !/^[0-9]{1,32}$/.test(applicationId) ||
-    !/^[^\s]{16,512}$/.test(clientSecret) ||
-    !/^[a-z0-9-]{1,100}$/.test(restaurantSlug) ||
-    !/^[0-9]{1,32}$/.test(expectedSellerUserId)
-  ) {
-    throw new Error("Configuração OAuth incompleta ou inválida.");
-  }
-
-  const url = new URL(redirectUri);
-
-  if (
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash
-  ) {
-    throw new Error("URL de retorno OAuth inválida.");
-  }
-
-  return {
-    environment: "TEST",
-    applicationId,
-    clientSecret,
-    redirectUri,
-    restaurantSlug,
-    expectedSellerUserId,
-  };
+  return readMercadoPagoOAuthConfig(process.env);
 }
 
 export function buildMercadoPagoAuthorizationUrl(
@@ -92,73 +43,26 @@ export function buildMercadoPagoAuthorizationUrl(
   return url.toString();
 }
 
-function isCredential(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= 8192 &&
-    !/\s/.test(value)
-  );
-}
-
 export function parseMercadoPagoOAuthResponse(
   data: unknown,
   config: MercadoPagoOAuthConfig,
 ) {
-  if (
-    !data ||
-    typeof data !== "object" ||
-    Array.isArray(data)
-  ) {
-    throw new Error("Resposta OAuth inválida.");
-  }
-
-  const response = data as Record<string, unknown>;
-
-  const sellerUserId =
-    typeof response.user_id === "number" &&
-    Number.isSafeInteger(response.user_id)
+  try {
+    return validateOAuthResponse(data, config);
+  } catch (error) {
+    const response = data && typeof data === "object" && !Array.isArray(data)
+      ? data as Record<string, unknown>
+      : {};
+    const sellerUserId = typeof response.user_id === "number" &&
+      Number.isSafeInteger(response.user_id)
       ? String(response.user_id)
       : response.user_id;
-
-  const scopes =
-    typeof response.scope === "string"
-      ? [...new Set(response.scope.trim().split(/\s+/))]
+    const scopes = typeof response.scope === "string"
+      ? response.scope.trim().split(/\s+/)
       : [];
-
-  const expiresIn = response.expires_in;
-
-  // Algumas respostas sandbox omitem live_mode.
-  // Exigimos credenciais TEST e bloqueamos indicação de produção.
-  const sandboxCredentials =
-    config.environment === "TEST" &&
-    isCredential(response.access_token) &&
-    response.access_token.startsWith("TEST-") &&
-    response.access_token.length > 5 &&
-    isCredential(response.public_key) &&
-    response.public_key.startsWith("TEST-") &&
-    response.public_key.length > 5 &&
-    (
-      response.live_mode === false ||
-      response.live_mode === undefined
-    );
-
-  if (
-    !isCredential(response.access_token) ||
-    !isCredential(response.refresh_token) ||
-    !isCredential(response.public_key) ||
-    typeof response.token_type !== "string" ||
-    response.token_type.toLowerCase() !== "bearer" ||
-    !sandboxCredentials ||
-    sellerUserId !== config.expectedSellerUserId ||
-    !scopes.includes("read") ||
-    !scopes.includes("write") ||
-    !scopes.includes("offline_access") ||
-    typeof expiresIn !== "number" ||
-    !Number.isSafeInteger(expiresIn) ||
-    expiresIn <= 0 ||
-    expiresIn > 366 * 24 * 60 * 60
-  ) {
+    const expiresIn = response.expires_in;
+    const sandboxCredentials = config.environment === "TEST" &&
+      matchesOAuthCredentialEnvironment(response, "TEST");
     if (
       process.env.NODE_ENV === "development" &&
       process.env.MP_SPLIT_ENVIRONMENT === "TEST" &&
@@ -205,19 +109,8 @@ export function parseMercadoPagoOAuthResponse(
       });
     }
 
-    throw new Error(
-      "Credenciais OAuth incompatíveis com a homologação.",
-    );
+    throw error;
   }
-
-  return {
-    sellerUserId: config.expectedSellerUserId,
-    accessToken: response.access_token,
-    publicKey: response.public_key,
-    refreshToken: response.refresh_token,
-    expiresAt: new Date(Date.now() + expiresIn * 1000),
-    scopes,
-  };
 }
 
 export async function exchangeMercadoPagoAuthorizationCode(
@@ -226,11 +119,25 @@ export async function exchangeMercadoPagoAuthorizationCode(
   codeVerifier: string,
 ) {
   if (
-    config.environment !== "TEST" ||
     !isCredential(code) ||
     !/^[A-Za-z0-9._~-]{43,128}$/.test(codeVerifier)
   ) {
     throw new Error("Código de autorização inválido.");
+  }
+
+  // A troca de codigo produtiva tambem verifica a configuracao corrente.
+  if (config.environment === "PRODUCTION") {
+    const current = getMercadoPagoOAuthConfig();
+    if (
+      current.environment !== "PRODUCTION" ||
+      current.applicationId !== config.applicationId ||
+      current.clientSecret !== config.clientSecret ||
+      current.redirectUri !== config.redirectUri ||
+      current.restaurantSlug !== config.restaurantSlug ||
+      current.expectedSellerUserId !== config.expectedSellerUserId
+    ) {
+      throw new Error("Configuracao OAuth de producao divergente.");
+    }
   }
 
   const response = await fetch(
@@ -248,7 +155,7 @@ export async function exchangeMercadoPagoAuthorizationCode(
         code,
         code_verifier: codeVerifier,
         redirect_uri: config.redirectUri,
-        test_token: "true",
+        test_token: config.environment === "TEST" ? "true" : "false",
       }),
       cache: "no-store",
       redirect: "error",

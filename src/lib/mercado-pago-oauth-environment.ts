@@ -1,0 +1,253 @@
+export type MercadoPagoEnvironment = "TEST" | "PRODUCTION";
+
+type EnvironmentVariables = Readonly<Record<string, string | undefined>>;
+
+interface OAuthConfigBase {
+  applicationId: string;
+  clientSecret: string;
+  redirectUri: string;
+  restaurantSlug: string;
+  expectedSellerUserId: string;
+}
+
+export type MercadoPagoOAuthConfig =
+  | (OAuthConfigBase & { environment: "TEST" })
+  | (OAuthConfigBase & { environment: "PRODUCTION" });
+
+const CALLBACK_PATH = "/api/mercado-pago/oauth/callback";
+
+// Bancos conhecidos de homologacao e dos testes de reserva.
+const NON_PRODUCTION_HOSTS = new Set([
+  "ep-lucky-boat-b6kpz4yf-pooler.c-2.sa-east-1.aws.neon.tech",
+  "ep-lucky-boat-b6kpz4yf.c-2.sa-east-1.aws.neon.tech",
+  "ep-soft-leaf-acsnan7l-pooler.sa-east-1.aws.neon.tech",
+  "ep-soft-leaf-acsnan7l.sa-east-1.aws.neon.tech",
+]);
+
+// Nesta etapa apenas o cadastro OAuth e permitido. O processamento de
+// pagamentos sera habilitado separadamente, depois de homologado.
+const DISABLED_DURING_ENROLLMENT = [
+  "ORDERS_ENABLED",
+  "MP_SPLIT_PAYMENTS_ENABLED",
+  "MP_SPLIT_WEBHOOK_ENABLED",
+  "MP_SPLIT_REFUNDS_ENABLED",
+  "MP_SPLIT_PIX_CANCEL_ENABLED",
+  "MP_TRANSPARENT_ENABLED",
+  "MP_TRANSPARENT_CARD_ENABLED",
+  "MP_REFUNDS_ENABLED",
+  "MP_PIX_CANCEL_ENABLED",
+  "MP_PIX_TEST_APPROVAL",
+  "WHATSAPP_ENABLED",
+] as const;
+
+function validEncryptionKey(value: string | undefined): boolean {
+  if (!value || !/^[A-Za-z0-9_-]{43}$/.test(value)) return false;
+  const key = Buffer.from(value, "base64url");
+  return key.length === 32 && key.toString("base64url") === value;
+}
+
+function assertProductionDatabase(
+  env: EnvironmentVariables,
+  variable: "DATABASE_URL" | "DIRECT_URL",
+  expectedHostVariable: string,
+) {
+  const expectedHost = env[expectedHostVariable] ?? "";
+  const expectedName = env.MP_SPLIT_PRODUCTION_DATABASE_NAME ?? "";
+  const url = new URL(env[variable] ?? "");
+
+  if (
+    !/^[a-z0-9.-]+\.neon\.tech$/.test(expectedHost) ||
+    NON_PRODUCTION_HOSTS.has(expectedHost) ||
+    !/^[a-zA-Z0-9_-]{1,63}$/.test(expectedName) ||
+    url.protocol !== "postgresql:" ||
+    url.hostname !== expectedHost ||
+    url.pathname !== "/" + expectedName ||
+    !url.username ||
+    !url.password ||
+    (url.port !== "" && url.port !== "5432") ||
+    url.hash ||
+    url.searchParams.getAll("schema").length > 1 ||
+    (url.searchParams.get("schema") ?? "public") !== "public" ||
+    url.searchParams.getAll("sslmode").length !== 1 ||
+    !["require", "verify-ca", "verify-full"].includes(
+      url.searchParams.get("sslmode") ?? "",
+    ) ||
+    [...url.searchParams.keys()].some((key) =>
+      ["host", "hostaddr", "port", "dbname", "database", "service",
+        "user", "password"].includes(key.toLowerCase()),
+    )
+  ) {
+    throw new Error("Banco de producao OAuth nao autorizado.");
+  }
+}
+
+function assertProductionEnrollment(env: EnvironmentVariables) {
+  if (
+    env.NODE_ENV !== "production" ||
+    env.MP_SPLIT_PRODUCTION_OAUTH_ENABLED !== "true" ||
+    env.MP_ACCESS_TOKEN !== "disabled-for-oauth-enrollment" ||
+    (env.MP_TRANSPARENT_ACCESS_TOKEN &&
+      env.MP_TRANSPARENT_ACCESS_TOKEN !== "disabled-for-oauth-enrollment") ||
+    DISABLED_DURING_ENROLLMENT.some((key) => env[key] !== "false") ||
+    !validEncryptionKey(env.MP_SPLIT_PRODUCTION_OAUTH_ENCRYPTION_KEY) ||
+    env.MP_SPLIT_PRODUCTION_OAUTH_ENCRYPTION_KEY === env.MP_OAUTH_ENCRYPTION_KEY
+  ) {
+    throw new Error("Cadastro OAuth de producao bloqueado.");
+  }
+
+  assertProductionDatabase(env, "DATABASE_URL", "MP_SPLIT_PRODUCTION_DATABASE_HOST");
+  assertProductionDatabase(env, "DIRECT_URL", "MP_SPLIT_PRODUCTION_DIRECT_HOST");
+
+  const pooler = new URL(env.DATABASE_URL!);
+  const direct = new URL(env.DIRECT_URL!);
+  if (
+    !pooler.hostname.includes("-pooler.") ||
+    direct.hostname.includes("-pooler.") ||
+    pooler.hostname.replace("-pooler.", ".") !== direct.hostname
+  ) {
+    throw new Error("Conexoes de producao OAuth divergentes.");
+  }
+}
+
+export function readMercadoPagoOAuthConfig(
+  env: EnvironmentVariables,
+): MercadoPagoOAuthConfig {
+  const environment = env.MP_SPLIT_ENVIRONMENT;
+
+  if (
+    env.MP_SPLIT_OAUTH_ENABLED !== "true" ||
+    (environment !== "TEST" && environment !== "PRODUCTION")
+  ) {
+    throw new Error("OAuth desativado.");
+  }
+
+  const production = environment === "PRODUCTION";
+  if (production) assertProductionEnrollment(env);
+
+  const prefix = production ? "MP_SPLIT_PRODUCTION_" : "MP_SPLIT_";
+  const applicationId = env[prefix + "CLIENT_ID"]?.trim() ?? "";
+  const clientSecret = env[prefix + "CLIENT_SECRET"]?.trim() ?? "";
+  const redirectUri = env[prefix + "REDIRECT_URI"]?.trim() ?? "";
+  const restaurantSlug = env[prefix + "RESTAURANT_SLUG"]?.trim() ?? "";
+  const expectedSellerUserId = env[production
+    ? "MP_SPLIT_PRODUCTION_SELLER_ID"
+    : "MP_SPLIT_TEST_SELLER_ID"]?.trim() ?? "";
+
+  if (
+    !/^[0-9]{1,32}$/.test(applicationId) ||
+    !/^[^\s]{16,512}$/.test(clientSecret) ||
+    !/^[a-z0-9-]{1,100}$/.test(restaurantSlug) ||
+    !/^[0-9]{1,32}$/.test(expectedSellerUserId)
+  ) {
+    throw new Error("Configuracao OAuth incompleta ou invalida.");
+  }
+
+  const url = new URL(redirectUri);
+  if (
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error("URL de retorno OAuth invalida.");
+  }
+
+  if (production) {
+    const origin = new URL(env.MP_SPLIT_PRODUCTION_ORIGIN ?? "");
+    if (
+      origin.protocol !== "https:" ||
+      origin.port ||
+      origin.username ||
+      origin.password ||
+      origin.pathname !== "/" ||
+      origin.search ||
+      origin.hash ||
+      !["cearacaiburguer.com.br", "www.cearacaiburguer.com.br"].includes(
+        origin.hostname,
+      ) ||
+      url.origin !== origin.origin ||
+      url.pathname !== CALLBACK_PATH ||
+      (env.MP_SPLIT_TEST_SELLER_ID && expectedSellerUserId === env.MP_SPLIT_TEST_SELLER_ID)
+    ) {
+      throw new Error("Identidade ou retorno OAuth de producao invalido.");
+    }
+  }
+
+  return {
+    environment,
+    applicationId,
+    clientSecret,
+    redirectUri,
+    restaurantSlug,
+    expectedSellerUserId,
+  };
+}
+
+export function isOAuthCredential(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 &&
+    value.length <= 8192 && !/\s/.test(value);
+}
+
+export function matchesOAuthCredentialEnvironment(
+  response: Record<string, unknown>,
+  environment: MercadoPagoEnvironment,
+): boolean {
+  const prefix = environment === "TEST" ? "TEST-" : "APP_USR-";
+  const valid = (value: unknown): value is string =>
+    isOAuthCredential(value) && value.startsWith(prefix) &&
+    value.length > prefix.length;
+
+  return valid(response.access_token) && valid(response.public_key) &&
+    (environment === "TEST"
+      ? response.live_mode === false || response.live_mode === undefined
+      : response.live_mode === true);
+}
+
+export function validateOAuthResponse(
+  data: unknown,
+  config: MercadoPagoOAuthConfig,
+  now = Date.now(),
+) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("Resposta OAuth invalida.");
+  }
+
+  const response = data as Record<string, unknown>;
+  const sellerUserId = typeof response.user_id === "number" &&
+    Number.isSafeInteger(response.user_id)
+    ? String(response.user_id)
+    : response.user_id;
+  const scopes = typeof response.scope === "string"
+    ? [...new Set(response.scope.trim().split(/\s+/))]
+    : [];
+  const expiresIn = response.expires_in;
+
+  if (
+    !isOAuthCredential(response.access_token) ||
+    !isOAuthCredential(response.refresh_token) ||
+    !isOAuthCredential(response.public_key) ||
+    typeof response.token_type !== "string" ||
+    response.token_type.toLowerCase() !== "bearer" ||
+    !matchesOAuthCredentialEnvironment(response, config.environment) ||
+    sellerUserId !== config.expectedSellerUserId ||
+    !scopes.includes("read") ||
+    !scopes.includes("write") ||
+    !scopes.includes("offline_access") ||
+    typeof expiresIn !== "number" ||
+    !Number.isSafeInteger(expiresIn) ||
+    expiresIn <= 0 ||
+    expiresIn > 366 * 24 * 60 * 60
+  ) {
+    throw new Error("Credenciais OAuth incompativeis com o ambiente.");
+  }
+
+  return {
+    sellerUserId: config.expectedSellerUserId,
+    accessToken: response.access_token,
+    publicKey: response.public_key,
+    refreshToken: response.refresh_token,
+    expiresAt: new Date(now + expiresIn * 1000),
+    scopes,
+  };
+}

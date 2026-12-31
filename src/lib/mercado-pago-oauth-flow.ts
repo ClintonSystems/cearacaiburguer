@@ -27,6 +27,7 @@ export function getSandboxOAuthConfig() {
   const config = getMercadoPagoOAuthConfig();
 
   if (
+    config.environment !== "TEST" ||
     process.env.NODE_ENV !== "development" ||
     process.env.MP_ACCESS_TOKEN !== "disabled-for-sandbox"
   ) {
@@ -61,8 +62,16 @@ export function getSandboxOAuthConfig() {
   return config;
 }
 
+// Este seletor e exclusivo do cadastro OAuth. Os fluxos de cobranca
+// continuam usando getSandboxOAuthConfig e nao aceitam producao.
+export function getOAuthEnrollmentConfig() {
+  return process.env.MP_SPLIT_ENVIRONMENT === "PRODUCTION"
+    ? getMercadoPagoOAuthConfig()
+    : getSandboxOAuthConfig();
+}
+
 export async function createMercadoPagoOAuthInvitation() {
-  const config = getSandboxOAuthConfig();
+  const config = getOAuthEnrollmentConfig();
 
   const invitation = generateOAuthNonce();
   const stateHash = hashOAuthNonce(invitation);
@@ -156,7 +165,7 @@ export async function createMercadoPagoOAuthInvitation() {
 }
 
 async function findOAuthAttempt(state: string) {
-  const config = getSandboxOAuthConfig();
+  const config = getOAuthEnrollmentConfig();
   const stateHash = hashOAuthNonce(state);
 
   const attempt = await db.mercadoPagoOAuthState.findUnique({
@@ -312,7 +321,9 @@ export async function completeMercadoPagoOAuth(
       applicationId: config.applicationId,
       environment: config.environment,
       sellerUserId: tokens.sellerUserId,
-      testPublicKey: tokens.publicKey,
+      testPublicKey: config.environment === "TEST" ? tokens.publicKey : null,
+      productionPublicKey:
+        config.environment === "PRODUCTION" ? tokens.publicKey : null,
       accessTokenEncrypted: encryptOAuthSecret(
         tokens.accessToken,
         { ...context, purpose: "access_token" },
@@ -327,5 +338,5 @@ export async function completeMercadoPagoOAuth(
     },
   });
 
-  return { connected: true };
+  return { connected: true, environment: config.environment };
 }

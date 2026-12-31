@@ -32,8 +32,15 @@ function decodeBase64Url(value: string): Buffer {
   return buffer;
 }
 
-function getEncryptionKey(): Buffer {
-  const encoded = process.env.MP_OAUTH_ENCRYPTION_KEY;
+function getEncryptionKey(environment: OAuthSecretContext["environment"]): Buffer {
+  const encoded = environment === "PRODUCTION"
+    ? process.env.MP_SPLIT_PRODUCTION_OAUTH_ENCRYPTION_KEY
+    : process.env.MP_OAUTH_ENCRYPTION_KEY;
+
+  if (environment === "PRODUCTION" &&
+      encoded === process.env.MP_OAUTH_ENCRYPTION_KEY) {
+    throw new Error("Chave OAuth de producao nao pode ser reutilizada.");
+  }
 
   if (!encoded || !/^[A-Za-z0-9_-]{43}$/.test(encoded)) {
     throw new Error("Chave de criptografia OAuth inválida.");
@@ -96,7 +103,7 @@ export function encryptOAuthSecret(
 
   const cipher = createCipheriv(
     "aes-256-gcm",
-    getEncryptionKey(),
+    getEncryptionKey(context.environment),
     iv,
     { authTagLength: 16 },
   );
@@ -148,7 +155,7 @@ export function decryptOAuthSecret(
 
     const decipher = createDecipheriv(
       "aes-256-gcm",
-      getEncryptionKey(),
+      getEncryptionKey(context.environment),
       iv,
       { authTagLength: 16 },
     );

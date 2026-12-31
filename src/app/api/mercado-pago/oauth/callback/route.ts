@@ -90,7 +90,9 @@ export async function GET(request: NextRequest) {
 
     return finish(
       "Mercado Pago conectado!",
-      "A conta de teste foi vinculada com sucesso à Clintin dos Sites.",
+      result.environment === "PRODUCTION"
+        ? "A conta de producao foi vinculada. Os pagamentos continuam bloqueados nesta etapa."
+        : "A conta de teste foi vinculada com sucesso à Clintin dos Sites.",
       200,
     );
   } catch {

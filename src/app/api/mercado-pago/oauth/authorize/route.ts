@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 
 import {
   acceptMercadoPagoOAuthInvitation,
-  getSandboxOAuthConfig,
+  getOAuthEnrollmentConfig,
   OAUTH_BROWSER_COOKIE,
 } from "@/lib/mercado-pago-oauth-flow";
 
@@ -18,8 +18,9 @@ const headers = {
 };
 
 export async function GET() {
+  let production = false;
   try {
-    getSandboxOAuthConfig();
+    production = getOAuthEnrollmentConfig().environment === "PRODUCTION";
   } catch {
     return new NextResponse(
       "Autorização temporariamente indisponível.",
@@ -40,7 +41,9 @@ export async function GET() {
   <main>
     <h1>Clintin dos Sites - Delivery</h1>
     <p>Autorize a conexão com sua conta Mercado Pago.</p>
-    <p>Nesta etapa, utilize somente a conta fictícia de teste.</p>
+    <p>${production
+      ? "Conecte somente a conta real autorizada do restaurante. Os pagamentos permanecem bloqueados nesta etapa."
+      : "Nesta etapa, utilize somente a conta fictícia de teste."}</p>
 
     <form id="authorization-form">
       <button id="connect" disabled>
@@ -114,7 +117,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const config = getSandboxOAuthConfig();
+    const config = getOAuthEnrollmentConfig();
 
     if (
       request.headers.get("origin") !==

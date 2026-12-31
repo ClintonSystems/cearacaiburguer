@@ -561,6 +561,7 @@ model MercadoPagoConnection {
   accessTokenEncrypted  String? @db.Text
   refreshTokenEncrypted String? @db.Text
   testPublicKey         String?
+  productionPublicKey   String?
 
   scopes         String[] @default([])
   tokenExpiresAt DateTime?
