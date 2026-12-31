@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { matchesProviderEnvironment, type MercadoPagoEnvironment } from "./mercado-pago-oauth-environment";
 
 const MAX_BODY_BYTES = 16 * 1024;
 const PAYMENT_ID = /^[1-9]\d{0,31}$/;
@@ -115,6 +116,7 @@ export function readSplitWebhookReference(
   response: unknown,
   providerId: string,
   sellerUserId: string,
+  environment: MercadoPagoEnvironment = "TEST",
 ): string | null {
   const provider = asRecord(response);
   const id = provider.id;
@@ -126,7 +128,7 @@ export function readSplitWebhookReference(
   if (
     !PAYMENT_ID.test(providerId) ||
     actualId !== providerId ||
-    provider.live_mode !== false ||
+    !matchesProviderEnvironment(provider.live_mode, environment) ||
     String(provider.collector_id) !== sellerUserId ||
     provider.currency_id !== "BRL"
   ) {

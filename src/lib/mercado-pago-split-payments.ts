@@ -2,6 +2,7 @@ import "server-only";
 
 import { isValidCardInstallments } from "@/lib/card-installments";
 import { getSplitSellerCredential } from "@/lib/mercado-pago-split-connection";
+import { requireSplitCharge } from "@/lib/mercado-pago-split-runtime";
 import { db } from "@/lib/prisma";
 
 interface PayerIdentification {
@@ -30,9 +31,7 @@ type SplitPaymentInput = {
 export async function createMercadoPagoSplitPayment(
   input: SplitPaymentInput,
 ): Promise<unknown> {
-  if (process.env.MP_SPLIT_PAYMENTS_ENABLED !== "true") {
-    throw new Error("Pagamentos Split desativados.");
-  }
+  const config = requireSplitCharge();
 
   const payment = await db.payment.findUnique({
     where: {
@@ -73,7 +72,7 @@ export async function createMercadoPagoSplitPayment(
     !payment.splitConnectionId ||
     !payment.splitApplicationId ||
     !payment.splitSellerUserId ||
-    payment.splitEnvironment !== "TEST"
+    payment.splitEnvironment !== config.environment
   ) {
     throw new Error("Reserva Split invalida.");
   }
@@ -91,8 +90,11 @@ export async function createMercadoPagoSplitPayment(
     throw new Error("Valores Split inconsistentes.");
   }
 
+  requireSplitCharge(payment.amountInCents);
+
   const credential = await getSplitSellerCredential(
     payment.order.restaurant.id,
+    payment.splitEnvironment,
   );
 
   if (
@@ -181,12 +183,14 @@ export async function createMercadoPagoSplitPayment(
     };
   }
 
-  console.info("[Split TEST] Enviando pagamento:", {
+  console.info(`[Split ${credential.environment}] Enviando pagamento:`, {
     method: input.method,
     amountInCents: payment.amountInCents,
     feeInCents: fee,
   });
 
+  // Ultima barreira antes de qualquer efeito externo.
+  requireSplitCharge(payment.amountInCents);
   const response = await fetch(
     "https://api.mercadopago.com/v1/payments",
     {
@@ -230,7 +234,7 @@ export async function createMercadoPagoSplitPayment(
 
   const body = asRecord(data);
 
-  console.info("[Split TEST] Resposta API:", {
+  console.info(`[Split ${credential.environment}] Resposta API:`, {
     http: response.status,
     error: safeCode(body.error),
     status: safeCode(body.status),

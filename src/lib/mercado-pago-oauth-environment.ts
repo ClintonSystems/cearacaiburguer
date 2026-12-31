@@ -81,18 +81,15 @@ function assertProductionDatabase(
   }
 }
 
-function assertProductionEnrollment(env: EnvironmentVariables) {
+// A validacao de banco, identidade e criptografia vale tanto para o
+// cadastro quanto para a operacao. As portas de entrada sao independentes.
+function assertProductionBase(env: EnvironmentVariables) {
   if (
     env.NODE_ENV !== "production" ||
-    env.MP_SPLIT_PRODUCTION_OAUTH_ENABLED !== "true" ||
-    env.MP_ACCESS_TOKEN !== "disabled-for-oauth-enrollment" ||
-    (env.MP_TRANSPARENT_ACCESS_TOKEN &&
-      env.MP_TRANSPARENT_ACCESS_TOKEN !== "disabled-for-oauth-enrollment") ||
-    DISABLED_DURING_ENROLLMENT.some((key) => env[key] !== "false") ||
     !validEncryptionKey(env.MP_SPLIT_PRODUCTION_OAUTH_ENCRYPTION_KEY) ||
     env.MP_SPLIT_PRODUCTION_OAUTH_ENCRYPTION_KEY === env.MP_OAUTH_ENCRYPTION_KEY
   ) {
-    throw new Error("Cadastro OAuth de producao bloqueado.");
+    throw new Error("Ambiente OAuth de producao bloqueado.");
   }
 
   assertProductionDatabase(env, "DATABASE_URL", "MP_SPLIT_PRODUCTION_DATABASE_HOST");
@@ -109,8 +106,47 @@ function assertProductionEnrollment(env: EnvironmentVariables) {
   }
 }
 
+function assertProductionEnrollment(env: EnvironmentVariables) {
+  if (
+    env.MP_SPLIT_PRODUCTION_OAUTH_ENABLED !== "true" ||
+    env.MP_SPLIT_PRODUCTION_PROCESSING_ENABLED === "true" ||
+    env.MP_SPLIT_PRODUCTION_CHARGES_ENABLED === "true" ||
+    env.MP_ACCESS_TOKEN !== "disabled-for-oauth-enrollment" ||
+    (env.MP_TRANSPARENT_ACCESS_TOKEN &&
+      env.MP_TRANSPARENT_ACCESS_TOKEN !== "disabled-for-oauth-enrollment") ||
+    DISABLED_DURING_ENROLLMENT.some((key) => env[key] !== "false")
+  ) {
+    throw new Error("Cadastro OAuth de producao bloqueado.");
+  }
+  assertProductionBase(env);
+}
+
+function assertProductionProcessing(env: EnvironmentVariables) {
+  const secret = env.MP_SPLIT_PRODUCTION_WEBHOOK_SECRET;
+  if (
+    env.MP_SPLIT_PRODUCTION_PROCESSING_ENABLED !== "true" ||
+    env.MP_SPLIT_PRODUCTION_OAUTH_ENABLED !== "false" ||
+    !["true", "false"].includes(env.MP_SPLIT_PRODUCTION_CHARGES_ENABLED ?? "") ||
+    env.MP_ACCESS_TOKEN !== "disabled-for-split-production" ||
+    (env.MP_TRANSPARENT_ACCESS_TOKEN &&
+      env.MP_TRANSPARENT_ACCESS_TOKEN !== "disabled-for-split-production") ||
+    env.MP_REFUNDS_ENABLED !== "false" ||
+    env.MP_PIX_CANCEL_ENABLED !== "false" ||
+    env.MP_PIX_TEST_APPROVAL !== "false" ||
+    env.MP_SPLIT_REFUNDS_ENABLED !== "false" ||
+    env.MP_SPLIT_PIX_CANCEL_ENABLED !== "false" ||
+    env.WHATSAPP_ENABLED !== "false" ||
+    !secret || !/^[^\s]{32,512}$/.test(secret) ||
+    secret === env.MP_SPLIT_WEBHOOK_SECRET
+  ) {
+    throw new Error("Processamento Split de producao bloqueado.");
+  }
+  assertProductionBase(env);
+}
+
 export function readMercadoPagoOAuthConfig(
   env: EnvironmentVariables,
+  purpose: "enrollment" | "processing" = "enrollment",
 ): MercadoPagoOAuthConfig {
   const environment = env.MP_SPLIT_ENVIRONMENT;
 
@@ -122,7 +158,11 @@ export function readMercadoPagoOAuthConfig(
   }
 
   const production = environment === "PRODUCTION";
-  if (production) assertProductionEnrollment(env);
+  if (production) {
+    if (purpose === "enrollment") assertProductionEnrollment(env);
+    else if (purpose === "processing") assertProductionProcessing(env);
+    else throw new Error("Finalidade OAuth invalida.");
+  }
 
   const prefix = production ? "MP_SPLIT_PRODUCTION_" : "MP_SPLIT_";
   const applicationId = env[prefix + "CLIENT_ID"]?.trim() ?? "";
@@ -250,4 +290,75 @@ export function validateOAuthResponse(
     expiresAt: new Date(now + expiresIn * 1000),
     scopes,
   };
+}
+
+
+// O teto protege a primeira homologacao real; nao libere o ambiente ao
+// publico com esta flag sem concluir a proxima etapa e os testes reais.
+export const MAX_PRODUCTION_PILOT_CENTS = 10000;
+
+export function assertSplitChargeAllowed(
+  env: EnvironmentVariables,
+  amountInCents?: number,
+): void {
+  if (
+    env.ORDERS_ENABLED !== "true" ||
+    env.MP_SPLIT_PAYMENTS_ENABLED !== "true" ||
+    env.MP_TRANSPARENT_ENABLED !== "true"
+  ) {
+    throw new Error("Pagamentos Split desativados.");
+  }
+
+  if (env.MP_SPLIT_ENVIRONMENT === "TEST") return;
+
+  const config = readMercadoPagoOAuthConfig(env, "processing");
+  const rawLimit = env.MP_SPLIT_PRODUCTION_MAX_PAYMENT_IN_CENTS ?? "";
+  const limit = Number(rawLimit);
+
+  if (
+    config.environment !== "PRODUCTION" ||
+    env.MP_SPLIT_PRODUCTION_CHARGES_ENABLED !== "true" ||
+    env.MP_SPLIT_WEBHOOK_ENABLED !== "true" ||
+    !/^[1-9]\d{0,4}$/.test(rawLimit) ||
+    !Number.isSafeInteger(limit) || limit > MAX_PRODUCTION_PILOT_CENTS ||
+    (amountInCents !== undefined &&
+      (!Number.isSafeInteger(amountInCents) || amountInCents <= 0 || amountInCents > limit))
+  ) {
+    throw new Error("Cobrancas Split de producao bloqueadas ou acima do teto piloto.");
+  }
+
+  // Barreira intencional da etapa 2: a etapa seguinte precisa homologar
+  // estornos e cancelamentos produtivos antes de permitir movimentacao real.
+  throw new Error("Cobrancas reais bloqueadas nesta etapa.");
+}
+
+export function matchesProviderEnvironment(
+  liveMode: unknown,
+  environment: MercadoPagoEnvironment,
+): boolean {
+  return (environment === "TEST" && liveMode === false) ||
+    (environment === "PRODUCTION" && liveMode === true);
+}
+
+export function matchesSplitCredentialPrefix(
+  value: unknown,
+  environment: MercadoPagoEnvironment,
+): value is string {
+  if (environment !== "TEST" && environment !== "PRODUCTION") return false;
+  const prefix = environment === "TEST" ? "TEST-" : "APP_USR-";
+  return isOAuthCredential(value) && value.startsWith(prefix) &&
+    value.length > prefix.length;
+}
+
+export function selectSplitPublicKey(
+  connection: { environment: string; testPublicKey: string | null; productionPublicKey: string | null },
+  environment: MercadoPagoEnvironment,
+): string | null {
+  if (connection.environment !== environment) return null;
+  const key = environment === "TEST"
+    ? connection.testPublicKey : connection.productionPublicKey;
+  const other = environment === "TEST"
+    ? connection.productionPublicKey : connection.testPublicKey;
+  if (other !== null || !matchesSplitCredentialPrefix(key, environment)) return null;
+  return key;
 }

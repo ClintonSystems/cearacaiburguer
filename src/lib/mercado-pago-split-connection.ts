@@ -4,20 +4,28 @@ import {
   decryptOAuthSecret,
 } from "@/lib/mercado-pago-oauth-crypto";
 import {
-  getSandboxOAuthConfig,
-} from "@/lib/mercado-pago-oauth-flow";
+  matchesSplitCredentialPrefix,
+  selectSplitPublicKey,
+  type MercadoPagoEnvironment,
+} from "@/lib/mercado-pago-oauth-environment";
+import { getSplitRuntimeConfig } from "@/lib/mercado-pago-split-runtime";
 import { db } from "@/lib/prisma";
 
 export async function getSplitSellerCredential(
   restaurantId: string,
+  expectedEnvironment?: MercadoPagoEnvironment | null,
 ) {
-  const config = getSandboxOAuthConfig();
+  const config = getSplitRuntimeConfig();
+
+  if (expectedEnvironment !== undefined && expectedEnvironment !== config.environment) {
+    throw new Error("Ambiente Split divergente.");
+  }
 
   const connection = await db.mercadoPagoConnection.findUnique({
     where: {
       restaurantId_environment_applicationId: {
         restaurantId,
-        environment: "TEST",
+        environment: config.environment,
         applicationId: config.applicationId,
       },
     },
@@ -30,14 +38,15 @@ export async function getSplitSellerCredential(
     },
   });
 
+  const publicKey = connection ? selectSplitPublicKey(connection, config.environment) : null;
+
   if (
     !connection ||
     connection.status !== "CONNECTED" ||
     connection.applicationId !== config.applicationId ||
     connection.sellerUserId !== config.expectedSellerUserId ||
     connection.restaurant.slug !== config.restaurantSlug ||
-    !connection.testPublicKey ||
-    !/^TEST-\S+$/.test(connection.testPublicKey) ||
+    !publicKey ||
     !connection.accessTokenEncrypted ||
     !connection.refreshTokenEncrypted ||
     !connection.tokenExpiresAt ||
@@ -66,17 +75,17 @@ export async function getSplitSellerCredential(
     {
       restaurantId: connection.restaurantId,
       applicationId: connection.applicationId,
-      environment: "TEST",
+      environment: config.environment,
       bindingId: connection.id,
       purpose: "access_token",
     },
   );
 
   if (
-    !/^TEST-\S+$/.test(accessToken)
+    !matchesSplitCredentialPrefix(accessToken, config.environment)
   ) {
     throw new Error(
-      "Credencial incompativel com a homologacao.",
+      "Credencial incompativel com o ambiente Split.",
     );
   }
 
@@ -85,8 +94,8 @@ export async function getSplitSellerCredential(
     restaurantId: connection.restaurantId,
     applicationId: connection.applicationId,
     sellerUserId: connection.sellerUserId,
-    environment: "TEST" as const,
-    publicKey: connection.testPublicKey,
+    environment: config.environment,
+    publicKey,
     accessToken,
   };
 }

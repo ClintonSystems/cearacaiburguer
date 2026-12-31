@@ -17,6 +17,7 @@ import {
 } from "@/lib/delivery/address";
 import { calculateDelivery } from "@/lib/delivery/calculate";
 import { getSplitSellerCredential } from "@/lib/mercado-pago-split-connection";
+import { requireSplitCharge } from "@/lib/mercado-pago-split-runtime";
 import { db } from "@/lib/prisma";
 import {
   calculateOrderPricing,
@@ -49,12 +50,14 @@ interface CreateOrderInput {
 async function resolvePaymentIntegration(
   method: OrderPaymentMethod,
   restaurantId: string,
+  amountInCents: number,
 ): Promise<PaymentIntegration> {
   if (method === OrderPaymentMethod.CASH_ON_DELIVERY) {
     return PaymentIntegration.OFFLINE;
   }
 
-  if (process.env.MP_SPLIT_PAYMENTS_ENABLED === "true") {
+  if (process.env.MP_SPLIT_PAYMENTS_ENABLED === "true" ||
+      process.env.MP_SPLIT_ENVIRONMENT === "PRODUCTION") {
     if (process.env.MP_TRANSPARENT_ENABLED !== "true") {
       throw new Error("Pagamentos online indisponiveis.");
     }
@@ -73,7 +76,8 @@ async function resolvePaymentIntegration(
       throw new Error("Cartao Split indisponivel.");
     }
 
-    await getSplitSellerCredential(restaurantId);
+    const config = requireSplitCharge(amountInCents);
+    await getSplitSellerCredential(restaurantId, config.environment);
 
     return PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT;
   }
@@ -374,6 +378,7 @@ export const createOrder = async (input: CreateOrderInput) => {
   const paymentIntegration = await resolvePaymentIntegration(
     input.paymentMethod,
     restaurant.id,
+    totalInCents,
   );
 
   const order = await db.order.create({

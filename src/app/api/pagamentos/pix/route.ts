@@ -6,6 +6,7 @@ import {
 import { NextResponse } from "next/server";
 
 import { isCheckoutSandboxOrigin } from "@/lib/checkout-sandbox-origin";
+import { canStartSplitCharge } from "@/lib/mercado-pago-split-runtime";
 import { refreshPendingTransparentPayment } from "@/lib/payment-reconciliation";
 import {
   createPixPayment,
@@ -81,6 +82,7 @@ async function findPixOrder(
       id: true,
       status: true,
       paymentIntegration: true,
+      total: true,
     },
   });
 }
@@ -113,6 +115,8 @@ export async function GET(request: Request) {
 
     if (
       order.status === "PENDING" &&
+      (order.paymentIntegration === PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT ||
+        process.env.MP_SPLIT_ENVIRONMENT !== "PRODUCTION") &&
       await (
         order.paymentIntegration ===
           PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT
@@ -151,6 +155,7 @@ export async function GET(request: Request) {
         status: true,
         amountInCents: true,
         currency: true,
+        splitEnvironment: true,
         pixQrCode: true,
         pixQrCodeBase64: true,
         expiresAt: true,
@@ -165,14 +170,19 @@ export async function GET(request: Request) {
           order.status === "PENDING" &&
           process.env.MP_TRANSPARENT_ENABLED === "true" &&
           (
-            order.paymentIntegration !==
-              PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT ||
-            process.env.MP_SPLIT_PAYMENTS_ENABLED === "true"
+            order.paymentIntegration ===
+              PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT
+              ? canStartSplitCharge(Math.round(order.total * 100))
+              : process.env.MP_SPLIT_ENVIRONMENT !== "PRODUCTION"
           ),
       });
     }
 
+    const { splitEnvironment, ...publicPayment } = payment;
     const canDisplayPix =
+      (order.paymentIntegration === PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT
+        ? splitEnvironment === process.env.MP_SPLIT_ENVIRONMENT
+        : process.env.MP_SPLIT_ENVIRONMENT !== "PRODUCTION") &&
       order.status === "PENDING" &&
       payment.status === PaymentStatus.PENDING &&
       Boolean(payment.pixQrCode) &&
@@ -187,7 +197,7 @@ export async function GET(request: Request) {
       canStartPayment: false,
 
       payment: {
-        ...payment,
+        ...publicPayment,
 
         pixQrCode: canDisplayPix
           ? payment.pixQrCode
@@ -296,6 +306,12 @@ export async function POST(request: Request) {
         { error: "Pedido não encontrado." },
         404,
       );
+    }
+
+    if (order.paymentIntegration === PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT
+      ? !canStartSplitCharge(Math.round(order.total * 100))
+      : process.env.MP_SPLIT_ENVIRONMENT === "PRODUCTION") {
+      return json({ error: "Pagamentos online indisponiveis." }, 503);
     }
 
     if (order.status !== "PENDING") {

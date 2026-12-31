@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { getSplitSellerCredential } from "@/lib/mercado-pago-split-connection";
+import { canStartSplitCharge } from "@/lib/mercado-pago-split-runtime";
 import { db } from "@/lib/prisma";
 
 import CardPayment from "./components/CardPayment";
@@ -101,12 +102,14 @@ export default async function PaymentPage({ params }: PaymentPageProps) {
     PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT;
 
   const paymentPublicKey = isSplitCheckout
-    ? process.env.MP_SPLIT_PAYMENTS_ENABLED === "true"
+    ? canStartSplitCharge(Math.round(order.total * 100))
       ? await getSplitSellerCredential(order.restaurant.id)
           .then(credential => credential.publicKey)
           .catch(() => null)
       : null
-    : process.env.NEXT_PUBLIC_MP_TRANSPARENT_PUBLIC_KEY?.trim() || null;
+    : process.env.MP_SPLIT_ENVIRONMENT === "PRODUCTION"
+      ? null
+      : process.env.NEXT_PUBLIC_MP_TRANSPARENT_PUBLIC_KEY?.trim() || null;
 
   if (
     (

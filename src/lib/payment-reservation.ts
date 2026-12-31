@@ -12,7 +12,8 @@ import {
 } from "@prisma/client";
 
 import { assertPendingTransparentCommission } from "@/lib/commission-recognition";
-import { getSandboxOAuthConfig } from "@/lib/mercado-pago-oauth-flow";
+import { selectSplitPublicKey, type MercadoPagoEnvironment } from "@/lib/mercado-pago-oauth-environment";
+import { requireSplitCharge } from "@/lib/mercado-pago-split-runtime";
 import { db } from "@/lib/prisma";
 
 const BLOCKING_PAYMENT_STATUSES: PaymentStatus[] = [
@@ -95,7 +96,7 @@ async function reservePaymentForIntegration(
   }
 
   const splitConfig = isSplit
-    ? getSandboxOAuthConfig()
+    ? requireSplitCharge()
     : null;
 
   if (splitConfig && slug !== splitConfig.restaurantSlug) {
@@ -277,17 +278,18 @@ async function reservePaymentForIntegration(
             splitConnectionId: string;
             splitApplicationId: string;
             splitSellerUserId: string;
-            splitEnvironment: "TEST";
+            splitEnvironment: MercadoPagoEnvironment;
             splitFeeInCents: number;
           } | null = null;
 
           if (splitConfig) {
+            requireSplitCharge(amountInCents);
             const connection =
               await tx.mercadoPagoConnection.findUnique({
                 where: {
                   restaurantId_environment_applicationId: {
                     restaurantId: order.restaurantId,
-                    environment: "TEST",
+                    environment: splitConfig.environment,
                     applicationId: splitConfig.applicationId,
                   },
                 },
@@ -298,8 +300,7 @@ async function reservePaymentForIntegration(
               connection.status !== "CONNECTED" ||
               connection.applicationId !== splitConfig.applicationId ||
               connection.sellerUserId !== splitConfig.expectedSellerUserId ||
-              !connection.testPublicKey ||
-              !/^TEST-\S+$/.test(connection.testPublicKey) ||
+              !selectSplitPublicKey(connection, splitConfig.environment) ||
               !connection.accessTokenEncrypted ||
               !connection.refreshTokenEncrypted ||
               !connection.tokenExpiresAt ||
@@ -331,7 +332,7 @@ async function reservePaymentForIntegration(
               splitConnectionId: connection.id,
               splitApplicationId: connection.applicationId,
               splitSellerUserId: connection.sellerUserId,
-              splitEnvironment: "TEST",
+              splitEnvironment: splitConfig.environment,
               splitFeeInCents: fee,
             };
           }

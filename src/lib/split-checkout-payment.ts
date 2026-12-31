@@ -9,6 +9,7 @@ import {
   reconcileSplitPayment,
 } from "@/lib/mercado-pago-split-reconciliation";
 import { reserveSplitPayment } from "@/lib/payment-reservation";
+import { canStartSplitCharge } from "@/lib/mercado-pago-split-runtime";
 import { db } from "@/lib/prisma";
 
 export class SplitCheckoutPaymentError extends Error {
@@ -83,8 +84,7 @@ export async function createSplitCheckoutPayment(
   input: SplitCheckoutInput,
 ) {
   if (
-    process.env.MP_SPLIT_PAYMENTS_ENABLED !== "true" ||
-    process.env.ORDERS_ENABLED !== "true"
+    !canStartSplitCharge()
   ) {
     throw new SplitCheckoutPaymentError(
       "Pagamentos Split indisponiveis.",
@@ -218,6 +218,9 @@ export async function createSplitCheckoutPayment(
       providerPaymentId: null,
       payerEmail: null,
       splitConnectionId: payment.splitConnectionId,
+      splitApplicationId: payment.splitApplicationId,
+      splitSellerUserId: payment.splitSellerUserId,
+      splitEnvironment: payment.splitEnvironment,
       splitFeeInCents: payment.splitFeeInCents,
       order: {
         status: "PENDING",
@@ -296,7 +299,7 @@ export async function createSplitCheckoutPayment(
       "Identificador Split invalido.",
       "Identidade Split divergente.",
       "Conexao Split indisponivel ou invalida.",
-      "Credencial incompativel com a homologacao.",
+      "Credencial incompativel com o ambiente Split.",
       "fetch failed",
     ];
 
@@ -309,7 +312,7 @@ export async function createSplitCheckoutPayment(
         ? message
         : "Detalhe interno omitido";
 
-    console.warn("[Split TEST] Falha:", {
+    console.warn(`[Split ${payment.splitEnvironment}] Falha:`, {
       etapa: stage,
       tipo: error instanceof Error ? error.name : "Desconhecido",
       motivo: safeReason,

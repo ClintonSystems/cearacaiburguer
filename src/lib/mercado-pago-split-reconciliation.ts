@@ -7,7 +7,8 @@ import {
   cancelPendingOrderCommission,
   recognizeTransparentOrderCommission,
 } from "@/lib/commission-recognition";
-import { getSandboxOAuthConfig } from "@/lib/mercado-pago-oauth-flow";
+import { matchesProviderEnvironment } from "@/lib/mercado-pago-oauth-environment";
+import { getSplitRuntimeConfig } from "@/lib/mercado-pago-split-runtime";
 import { getSplitSellerCredential } from "@/lib/mercado-pago-split-connection";
 import { decideSplitPayment } from "@/lib/mercado-pago-split-decision";
 import { reconcileObservedSplitFullRefund } from "@/lib/mercado-pago-split-refund";
@@ -60,7 +61,7 @@ function assertSplitReservation(
   if (
     reserved.order.paymentIntegration !== "CHECKOUT_TRANSPARENT_SPLIT" ||
     reserved.order.restaurantId !== credential.restaurantId ||
-    reserved.splitEnvironment !== "TEST" ||
+    reserved.splitEnvironment !== credential.environment ||
     reserved.splitConnectionId !== credential.connectionId ||
     reserved.splitApplicationId !== credential.applicationId ||
     reserved.splitSellerUserId !== credential.sellerUserId ||
@@ -130,6 +131,7 @@ export async function reconcileSplitPayment(
 
   const credential = await getSplitSellerCredential(
     reserved.order.restaurantId,
+    reserved.splitEnvironment,
   );
   assertSplitReservation(reserved, credential, candidateProviderId);
 
@@ -173,19 +175,19 @@ export async function reconcileSplitPayment(
 }
 
 // Chamado exclusivamente depois de validar a assinatura do webhook.
-// A identidade do vendedor vem da configuracao de TEST, nunca do corpo.
+// A identidade do vendedor e do ambiente vem da configuracao, nunca do corpo.
 export async function reconcileSplitWebhook(providerId: string) {
   assertProviderId(providerId);
   if (process.env.MP_SPLIT_WEBHOOK_ENABLED !== "true") {
     throw new Error("Webhook Split desativado.");
   }
-  const config = getSandboxOAuthConfig();
+  const config = getSplitRuntimeConfig();
   const observedAt = new Date();
   const restaurant = await db.restaurant.findUniqueOrThrow({
     where: { slug: config.restaurantSlug },
     select: { id: true },
   });
-  const credential = await getSplitSellerCredential(restaurant.id);
+  const credential = await getSplitSellerCredential(restaurant.id, config.environment);
 
   // Uma unica consulta autenticada; nenhum campo financeiro do webhook.
   const provider = await readProviderPayment(providerId, credential, 10000);
@@ -194,6 +196,7 @@ export async function reconcileSplitWebhook(providerId: string) {
     provider,
     providerId,
     credential.sellerUserId,
+    credential.environment,
   );
 
   const linked = await db.payment.findUnique({
@@ -246,7 +249,7 @@ async function applySplitProviderPayment(
     throw new Error("Reserva Split invalida.");
   }
 
-  console.info("[Split TEST] Diagnostico financeiro:", {
+  if (credential.environment === "TEST") console.info("[Split TEST] Diagnostico financeiro:", {
     status: provider.status,
     statusDetail: provider.status_detail,
     liveMode: provider.live_mode,
@@ -298,7 +301,7 @@ async function applySplitProviderPayment(
     readSplitProviderId(provider) !== providerId ||
     provider.external_reference !== paymentId ||
     String(provider.collector_id) !== credential.sellerUserId ||
-    provider.live_mode !== false ||
+    !matchesProviderEnvironment(provider.live_mode, credential.environment) ||
     provider.currency_id !== "BRL" ||
     cents(provider.transaction_amount) !== reserved.amountInCents ||
     typeof provider.status !== "string" ||
@@ -309,6 +312,7 @@ async function applySplitProviderPayment(
 
   // Concilia estornos integrais solicitados localmente.
   if (
+    credential.environment === "TEST" &&
     provider.status === "refunded" &&
     reserved.refundRequestedAt &&
     reserved.refundIdempotencyKey
@@ -374,7 +378,7 @@ async function applySplitProviderPayment(
             payment.splitConnectionId !== credential.connectionId ||
             payment.splitApplicationId !== credential.applicationId ||
             payment.splitSellerUserId !== credential.sellerUserId ||
-            payment.splitEnvironment !== "TEST" ||
+            payment.splitEnvironment !== credential.environment ||
             payment.splitFeeInCents !== reserved.splitFeeInCents ||
             payment.amountInCents !== reserved.amountInCents ||
             (payment.order.commission?.amountInCents ?? 0) !==
@@ -428,7 +432,7 @@ async function applySplitProviderPayment(
             splitMethod,
           );
 
-          console.info("[Split TEST] Validacao final:", {
+          if (credential.environment === "TEST") console.info("[Split TEST] Validacao final:", {
             approved,
             paidMatches,
             feeConfirmed,

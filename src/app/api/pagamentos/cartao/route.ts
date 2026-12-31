@@ -10,6 +10,7 @@ import {
   createCardPayment,
 } from "@/lib/card-payment";
 import { isCheckoutSandboxOrigin } from "@/lib/checkout-sandbox-origin";
+import { canStartSplitCharge } from "@/lib/mercado-pago-split-runtime";
 import { refreshPendingTransparentPayment } from "@/lib/payment-reconciliation";
 import { db } from "@/lib/prisma";
 import {
@@ -118,6 +119,8 @@ export async function GET(request: Request) {
 
     if (
       order.status === "PENDING" &&
+      (order.paymentIntegration === PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT ||
+        process.env.MP_SPLIT_ENVIRONMENT !== "PRODUCTION") &&
       await (
         order.paymentIntegration ===
           PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT
@@ -168,9 +171,10 @@ export async function GET(request: Request) {
         cardEnabled() &&
         order.status === "PENDING" &&
         (
-          order.paymentIntegration !==
-            PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT ||
-          process.env.MP_SPLIT_PAYMENTS_ENABLED === "true"
+          order.paymentIntegration ===
+            PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT
+            ? canStartSplitCharge(Math.round(order.total * 100))
+            : process.env.MP_SPLIT_ENVIRONMENT !== "PRODUCTION"
         ) &&
         !payment,
 
@@ -265,6 +269,12 @@ export async function POST(request: Request) {
         { error: "Pedido não encontrado." },
         404,
       );
+    }
+
+    if (order.paymentIntegration === PaymentIntegration.CHECKOUT_TRANSPARENT_SPLIT
+      ? !canStartSplitCharge(Math.round(order.total * 100))
+      : process.env.MP_SPLIT_ENVIRONMENT === "PRODUCTION") {
+      return json({ error: "Pagamentos online indisponiveis." }, 503);
     }
 
     if (order.status !== "PENDING") {
