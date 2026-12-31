@@ -6,6 +6,10 @@ import {
   cancelUnpaidTransparentPix,
   PixCancellationError,
 } from "@/lib/pix-cancellation";
+import {
+  cancelUnpaidSplitPix,
+  SplitPixCancellationError,
+} from "@/lib/mercado-pago-split-pix-cancel";
 import { db } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -50,11 +54,18 @@ export async function POST(request: Request, context: RouteContext) {
       );
     }
 
-    const result = await cancelUnpaidTransparentPix({
-      orderId,
-      restaurantId: restaurant.id,
-      reason,
+    const order = await db.order.findFirst({
+      where: { id: orderId, restaurantId: restaurant.id },
+      select: { paymentIntegration: true },
     });
+    if (!order) {
+      return NextResponse.json({ error: "Pedido não encontrado." }, { status: 404 });
+    }
+
+    const input = { orderId, restaurantId: restaurant.id, reason };
+    const result = order.paymentIntegration === "CHECKOUT_TRANSPARENT_SPLIT"
+      ? await cancelUnpaidSplitPix(input)
+      : await cancelUnpaidTransparentPix(input);
 
     return NextResponse.json(
       {
@@ -69,7 +80,7 @@ export async function POST(request: Request, context: RouteContext) {
       },
     );
   } catch (error) {
-    if (error instanceof PixCancellationError) {
+    if (error instanceof PixCancellationError || error instanceof SplitPixCancellationError) {
       return NextResponse.json(
         { error: error.message },
         { status: error.status },

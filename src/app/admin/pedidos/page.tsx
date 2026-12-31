@@ -1408,7 +1408,9 @@ export default function PedidosPage() {
                     </div>
                   )}
 
-                  {order.paymentIntegration === "CHECKOUT_TRANSPARENT" &&
+                  {(order.paymentIntegration === "CHECKOUT_TRANSPARENT" ||
+                    (process.env.NODE_ENV === "development" &&
+                      order.paymentIntegration === "CHECKOUT_TRANSPARENT_SPLIT")) &&
                     order.paymentMethod === "PIX" &&
                     ["PENDING", "PAYMENT_FAILED"].includes(order.status) && (
                       <button
