@@ -50,8 +50,9 @@ Nao habilite processamento enquanto a flag de reconexao estiver ligada.
 O operador financeiro autenticado em sessao valida, mesma origem, gera
 um convite pelo POST /api/admin/financeiro/mercado-pago/oauth com
 confirmed: true, password (a propria senha financeira) e mode: "RECONNECT".
-O modo CONNECT continua sendo o padrao quando mode e omitido. Nao ha
-botao novo nesta etapa. Nao exponha a senha, o link completo ou o codigo
+O modo CONNECT continua sendo o padrao quando mode e omitido. O painel
+/gestao-financeira permite gerar e copiar o convite RECONNECT quando as
+flags de recuperacao estiverem corretas. Nao exponha a senha, o link completo ou o codigo
 OAuth em logs, Git ou conversa de suporte.
 
 O cliente abre o convite temporario de uso unico e autoriza a mesma conta

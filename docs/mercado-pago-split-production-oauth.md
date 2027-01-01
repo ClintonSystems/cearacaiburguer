@@ -66,6 +66,10 @@ Nao coloque uma URL completa nas variaveis *_HOST; use apenas o hostname.
 4. Somente apos a revisao e autorizacao, migrar a base produtiva e cadastrar
    o restaurante por meio do convite OAuth existente, protegido pela sessao
    financeira e confirmacao de senha.
+   No dominio definitivo, abra /gestao-financeira, entre com a sessao
+   financeira, confirme a sua senha no painel Autorizacao Mercado Pago e
+   copie o convite de uso unico (10 minutos). Nao abra o link no seu
+   navegador e nao publique o link. Envie somente ao titular autorizado.
 5. Conferir que a conexao registrada e PRODUCTION, que productionPublicKey
    existe e testPublicKey esta nula, sem exibir tokens ou chave privada.
 6. Manter as flags de pagamentos desativadas. A etapa seguinte adapta e

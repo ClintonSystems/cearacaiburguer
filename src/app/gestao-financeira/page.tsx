@@ -1,5 +1,6 @@
 import { FinanceLogoutButton } from "@/components/admin/FinanceAccess";
 import FinanceDashboard from "@/components/admin/FinanceDashboard";
+import MercadoPagoInvitationPanel from "@/components/admin/MercadoPagoInvitationPanel";
 import { requireFinanceSession } from "@/lib/finance-session";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,8 @@ export default async function FinanceOwnerPage() {
           <FinanceLogoutButton />
         </div>
       </header>
-      <main className="mx-auto max-w-[1400px] p-4 sm:p-6 lg:p-8">
+      <main className="mx-auto max-w-[1400px] space-y-6 p-4 sm:p-6 lg:p-8">
+        <MercadoPagoInvitationPanel />
         <FinanceDashboard owner />
       </main>
     </div>
