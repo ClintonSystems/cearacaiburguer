@@ -343,6 +343,12 @@ export function assertSplitChargeAllowed(
     throw new Error("Cobrancas Split de producao bloqueadas ou acima do teto piloto.");
   }
 
+  // Novas vendas exigem a chave publica do integrador configurada.
+  // Consultas, estornos, cancelamentos e o cadastro OAuth nao dependem dela.
+  if (!readProductionSplitCheckoutPublicKey(env)) {
+    throw new Error("Public Key Split de producao ausente ou invalida.");
+  }
+
   // Barreira intencional da etapa 2: a etapa seguinte precisa homologar
   // estornos e cancelamentos produtivos antes de permitir movimentacao real.
   throw new Error("Cobrancas reais bloqueadas nesta etapa.");
@@ -377,6 +383,53 @@ export function selectSplitPublicKey(
     ? connection.productionPublicKey : connection.testPublicKey;
   if (other !== null || !matchesSplitCredentialPrefix(key, environment)) return null;
   return key;
+}
+
+
+// Aceita o formato APP_USR seguido de UUID esperado para a Public Key.
+// Nao basta validar o prefixo: o Access Token tambem pode usar APP_USR.
+function readProductionSplitCheckoutPublicKey(
+  env: EnvironmentVariables,
+): string | null {
+  const key = env.MP_SPLIT_PRODUCTION_PUBLIC_KEY;
+  if (
+    env.MP_SPLIT_ENVIRONMENT !== "PRODUCTION" ||
+    !key ||
+    !/^APP_USR-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(key) ||
+    [
+      env.MP_SPLIT_PRODUCTION_CLIENT_SECRET,
+      env.MP_SPLIT_PRODUCTION_OAUTH_ENCRYPTION_KEY,
+      env.MP_SPLIT_PRODUCTION_WEBHOOK_SECRET,
+      env.MP_ACCESS_TOKEN,
+      env.MP_TRANSPARENT_ACCESS_TOKEN,
+    ].includes(key)
+  ) {
+    return null;
+  }
+  return key;
+}
+
+// A credencial OAuth continua vinculada ao vendedor no servidor.
+// Somente a chave entregue ao SDK do checkout muda em producao.
+export function selectSplitCheckoutPublicKey(
+  credential: {
+    environment: MercadoPagoEnvironment;
+    publicKey: string;
+    accessToken: string;
+  },
+  env: EnvironmentVariables,
+): string | null {
+  if (
+    credential.environment !== env.MP_SPLIT_ENVIRONMENT ||
+    !matchesSplitCredentialPrefix(credential.publicKey, credential.environment)
+  ) {
+    return null;
+  }
+
+  if (credential.environment === "TEST") return credential.publicKey;
+
+  const key = readProductionSplitCheckoutPublicKey(env);
+  return key && key !== credential.accessToken ? key : null;
 }
 
 

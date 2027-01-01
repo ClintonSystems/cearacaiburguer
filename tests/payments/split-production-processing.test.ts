@@ -8,6 +8,7 @@ import {
   matchesProviderEnvironment,
   matchesSplitCredentialPrefix,
   readMercadoPagoOAuthConfig,
+  selectSplitCheckoutPublicKey,
   selectSplitPublicKey,
 } from "../../src/lib/mercado-pago-oauth-environment";
 import { readSplitWebhookReference } from "../../src/lib/mercado-pago-split-webhook";
@@ -47,6 +48,8 @@ const production: Env = {
   WHATSAPP_ENABLED: "false",
 };
 
+const integratorPublicKey = "APP_USR-00000000-0000-4000-8000-000000000001";
+
 const pilot: Env = {
   ...production,
   ORDERS_ENABLED: "true",
@@ -55,6 +58,7 @@ const pilot: Env = {
   MP_SPLIT_WEBHOOK_ENABLED: "true",
   MP_SPLIT_PRODUCTION_CHARGES_ENABLED: "true",
   MP_SPLIT_PRODUCTION_MAX_PAYMENT_IN_CENTS: "10000",
+  MP_SPLIT_PRODUCTION_PUBLIC_KEY: integratorPublicKey,
 };
 
 test("configuracao de operacao aceita leitura produtiva sem cobranca", () => {
@@ -152,6 +156,74 @@ test("public key exclusiva do ambiente congelado", () => {
   assert.equal(selectSplitPublicKey({ ...prodConnection, testPublicKey: "TEST-fixture" }, "PRODUCTION"), null);
   assert.equal(selectSplitPublicKey({ ...prodConnection, productionPublicKey: "TEST-fixture" }, "PRODUCTION"), null);
   assert.equal(selectSplitPublicKey({ ...prodConnection, productionPublicKey: null }, "PRODUCTION"), null);
+});
+
+const sellerCredential = {
+  environment: "PRODUCTION" as const,
+  publicKey: "APP_USR-00000000-0000-4000-8000-000000000002",
+  accessToken: "APP_USR-fixture-seller-access-token",
+};
+
+test("checkout TEST conserva a Public Key OAuth homologada", () => {
+  const credential = {
+    environment: "TEST" as const,
+    publicKey: "TEST-fixture-public",
+    accessToken: "TEST-fixture-access",
+  };
+  assert.equal(selectSplitCheckoutPublicKey(credential, {
+    MP_SPLIT_ENVIRONMENT: "TEST",
+    MP_SPLIT_PRODUCTION_PUBLIC_KEY: integratorPublicKey,
+  }), credential.publicKey);
+});
+
+test("checkout de producao utiliza Public Key do integrador e nao a do vendedor", () => {
+  assert.equal(selectSplitCheckoutPublicKey(sellerCredential, pilot), integratorPublicKey);
+  assert.notEqual(selectSplitCheckoutPublicKey(sellerCredential, pilot), sellerCredential.publicKey);
+});
+
+test("checkout bloqueia ambiente divergente ou credencial OAuth incompatível", () => {
+  assert.equal(selectSplitCheckoutPublicKey(sellerCredential, {
+    ...pilot, MP_SPLIT_ENVIRONMENT: "TEST",
+  }), null);
+  assert.equal(selectSplitCheckoutPublicKey(sellerCredential, {}), null);
+  assert.equal(selectSplitCheckoutPublicKey({
+    ...sellerCredential, publicKey: "TEST-fixture",
+  }, pilot), null);
+});
+
+test("checkout de producao nunca recorre a chave do vendedor quando config falha", () => {
+  for (const value of [
+    undefined, "", "TEST-00000000-0000-4000-8000-000000000001",
+    "APP_USR-", "APP_USR-123456789-123456-aaaaaaaaaaaaaaaaaaaa-123456789",
+    " " + integratorPublicKey, integratorPublicKey + "\n",
+  ]) {
+    const invalid = { ...pilot, MP_SPLIT_PRODUCTION_PUBLIC_KEY: value };
+    assert.equal(selectSplitCheckoutPublicKey(sellerCredential, invalid), null);
+    assert.throws(() => assertSplitChargeAllowed(invalid, 1680), /Public Key Split/);
+  }
+});
+
+test("checkout nao expõe credencial privada configurada como Public Key", () => {
+  assert.equal(selectSplitCheckoutPublicKey({
+    ...sellerCredential, accessToken: integratorPublicKey,
+  }, pilot), null);
+  assert.equal(selectSplitCheckoutPublicKey(sellerCredential, {
+    ...pilot, MP_SPLIT_PRODUCTION_CLIENT_SECRET: integratorPublicKey,
+  }), null);
+});
+
+test("ausencia da Public Key do integrador nao bloqueia conciliacao ou operacoes de saida", () => {
+  assert.equal(readMercadoPagoOAuthConfig(production, "processing").environment, "PRODUCTION");
+  assert.doesNotThrow(() => assertSplitFinancialOperationAllowed({
+    ...production, MP_SPLIT_REFUNDS_ENABLED: "true",
+    MP_SPLIT_PRODUCTION_REFUNDS_ENABLED: "true",
+    MP_SPLIT_WEBHOOK_ENABLED: "true",
+  }, "refund"));
+  assert.doesNotThrow(() => assertSplitFinancialOperationAllowed({
+    ...production, MP_SPLIT_PIX_CANCEL_ENABLED: "true",
+    MP_SPLIT_PRODUCTION_PIX_CANCEL_ENABLED: "true",
+    MP_SPLIT_WEBHOOK_ENABLED: "true",
+  }, "pixCancel"));
 });
 
 test("webhook de producao exige pagamento real, identidade e moeda corretas", () => {
