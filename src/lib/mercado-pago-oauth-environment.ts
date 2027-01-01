@@ -125,6 +125,7 @@ function validProductionFinancialFlags(env: EnvironmentVariables): boolean {
 function assertProductionEnrollment(env: EnvironmentVariables) {
   if (
     env.MP_SPLIT_PRODUCTION_OAUTH_ENABLED !== "true" ||
+    env.MP_SPLIT_PRODUCTION_REFRESH_ENABLED === "true" ||
     env.MP_SPLIT_PRODUCTION_PROCESSING_ENABLED === "true" ||
     env.MP_SPLIT_PRODUCTION_CHARGES_ENABLED === "true" ||
     Object.values(FINANCIAL_OPERATIONS).some(([, flag]) => env[flag] === "true") ||
@@ -143,6 +144,8 @@ function assertProductionProcessing(env: EnvironmentVariables) {
   if (
     env.MP_SPLIT_PRODUCTION_PROCESSING_ENABLED !== "true" ||
     env.MP_SPLIT_PRODUCTION_OAUTH_ENABLED !== "false" ||
+    (env.MP_SPLIT_PRODUCTION_RECONNECT_ENABLED !== undefined &&
+      env.MP_SPLIT_PRODUCTION_RECONNECT_ENABLED !== "false") ||
     !["true", "false"].includes(env.MP_SPLIT_PRODUCTION_CHARGES_ENABLED ?? "") ||
     env.MP_ACCESS_TOKEN !== "disabled-for-split-production" ||
     (env.MP_TRANSPARENT_ACCESS_TOKEN &&

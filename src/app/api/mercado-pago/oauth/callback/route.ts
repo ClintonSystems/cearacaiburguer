@@ -91,7 +91,9 @@ export async function GET(request: NextRequest) {
     return finish(
       "Mercado Pago conectado!",
       result.environment === "PRODUCTION"
-        ? "A conta de producao foi vinculada. Os pagamentos continuam bloqueados nesta etapa."
+        ? result.reconnected
+          ? "A autorizacao da mesma conta foi renovada. Os pagamentos continuam bloqueados nesta etapa."
+          : "A conta de producao foi vinculada. Os pagamentos continuam bloqueados nesta etapa."
         : "A conta de teste foi vinculada com sucesso à Clintin dos Sites.",
       200,
     );

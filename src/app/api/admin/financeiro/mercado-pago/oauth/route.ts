@@ -8,6 +8,7 @@ import { verifyFinancePassword } from "@/lib/finance-auth";
 import {
   createMercadoPagoOAuthInvitation,
 } from "@/lib/mercado-pago-oauth-flow";
+import { parseOAuthInvitationMode } from "@/lib/mercado-pago-oauth-reconnect";
 
 export const runtime = "nodejs";
 
@@ -47,7 +48,7 @@ export async function POST(request: Request) {
 
   try {
     const invitation =
-      await createMercadoPagoOAuthInvitation();
+      await createMercadoPagoOAuthInvitation(parseOAuthInvitationMode(body.mode));
 
     return NextResponse.json(
       invitation,

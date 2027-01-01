@@ -10,7 +10,7 @@
     "postinstall": "prisma generate",
     "typecheck": "tsc --noEmit",
     "test:pricing": "tsx --test tests/pricing/*.test.mjs",
-    "test:split": "tsx --test tests/payments/split-fees.test.ts tests/payments/split-amounts.test.ts tests/payments/split-reconciliation.test.ts tests/payments/split-webhook.test.ts tests/payments/split-full-refund.test.ts tests/payments/split-pix-cancel.test.ts tests/payments/split-oauth-environment.test.ts tests/payments/split-production-processing.test.ts tests/payments/split-oauth-refresh.test.ts",
+    "test:split": "tsx --test tests/payments/split-fees.test.ts tests/payments/split-amounts.test.ts tests/payments/split-reconciliation.test.ts tests/payments/split-webhook.test.ts tests/payments/split-full-refund.test.ts tests/payments/split-pix-cancel.test.ts tests/payments/split-oauth-environment.test.ts tests/payments/split-production-processing.test.ts tests/payments/split-oauth-refresh.test.ts tests/payments/split-oauth-reconnect.test.ts",
     "test:unit": "npm run test:pricing && npm run test:split",
     "check": "npm run lint && npm run typecheck && npm run test:unit"
   },

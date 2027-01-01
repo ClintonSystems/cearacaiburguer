@@ -17,6 +17,17 @@ import {
   hashOAuthNonce,
   matchesOAuthNonce,
 } from "@/lib/mercado-pago-oauth-crypto";
+import { isOAuthCredential } from "@/lib/mercado-pago-oauth-environment";
+import {
+  assertOAuthInvitationMode,
+  assertReconnectBinding,
+  decodeOAuthInvitationPayload,
+  encodeOAuthInvitationPayload,
+  getReconnectBinding,
+  type OAuthInvitationMode,
+  reconnectCompletionWhere,
+  reconnectReservationWhere,
+} from "@/lib/mercado-pago-oauth-reconnect";
 import { db } from "@/lib/prisma";
 
 const INVITATION_TTL_MS = 10 * 60 * 1000;
@@ -70,8 +81,11 @@ export function getOAuthEnrollmentConfig() {
     : getSandboxOAuthConfig();
 }
 
-export async function createMercadoPagoOAuthInvitation() {
+export async function createMercadoPagoOAuthInvitation(
+  mode: OAuthInvitationMode = "CONNECT",
+) {
   const config = getOAuthEnrollmentConfig();
+  assertOAuthInvitationMode(mode, config, process.env);
 
   const invitation = generateOAuthNonce();
   const stateHash = hashOAuthNonce(invitation);
@@ -101,12 +115,21 @@ export async function createMercadoPagoOAuthInvitation() {
             applicationId: config.applicationId,
           },
         },
-        select: { id: true },
       });
 
-      if (existing) {
+      if (mode === "CONNECT" && existing) {
         throw new Error("Já existe uma conexão para este restaurante.");
       }
+
+      const encryptedPayload = encodeOAuthInvitationPayload(
+        mode === "RECONNECT"
+          ? {
+              mode,
+              verifier: pkce.verifier,
+              ...getReconnectBinding(existing, config, restaurant.id, now.getTime()),
+            }
+          : { mode: "CONNECT", verifier: pkce.verifier },
+      );
 
       const pending = await tx.mercadoPagoOAuthState.findFirst({
         where: {
@@ -131,7 +154,7 @@ export async function createMercadoPagoOAuthInvitation() {
           stateHash,
           browserBindingHash: "",
           codeVerifierEncrypted: encryptOAuthSecret(
-            pkce.verifier,
+            encryptedPayload,
             {
               restaurantId: restaurant.id,
               applicationId: config.applicationId,
@@ -189,19 +212,7 @@ async function findOAuthAttempt(state: string) {
     throw new Error("Convite OAuth inválido ou expirado.");
   }
 
-  return { attempt, config };
-}
-
-export async function acceptMercadoPagoOAuthInvitation(
-  state: string,
-) {
-  const { attempt, config } = await findOAuthAttempt(state);
-
-  if (attempt.browserBindingHash !== "") {
-    throw new Error("Convite já utilizado.");
-  }
-
-  const verifier = decryptOAuthSecret(
+  const payload = decodeOAuthInvitationPayload(decryptOAuthSecret(
     attempt.codeVerifierEncrypted,
     {
       restaurantId: attempt.restaurantId,
@@ -210,10 +221,30 @@ export async function acceptMercadoPagoOAuthInvitation(
       purpose: "code_verifier",
       bindingId: attempt.stateHash,
     },
-  );
+  ));
+  assertOAuthInvitationMode(payload.mode, config, process.env);
+
+  const recovery = payload.mode === "RECONNECT"
+    ? await db.mercadoPagoConnection.findUnique({ where: { id: payload.connectionId } })
+    : null;
+  if (payload.mode === "RECONNECT") {
+    assertReconnectBinding(payload, recovery, config, attempt.restaurantId, Date.now());
+  }
+
+  return { attempt, config, payload, recovery };
+}
+
+export async function acceptMercadoPagoOAuthInvitation(
+  state: string,
+) {
+  const { attempt, config, payload } = await findOAuthAttempt(state);
+
+  if (attempt.browserBindingHash !== "") {
+    throw new Error("Convite já utilizado.");
+  }
 
   const challenge = createHash("sha256")
-    .update(verifier, "ascii")
+    .update(payload.verifier, "ascii")
     .digest("base64url");
 
   const browserNonce = generateOAuthNonce();
@@ -255,7 +286,7 @@ export async function completeMercadoPagoOAuth(
   browserNonce: string,
   code: string | null,
 ) {
-  const { attempt, config } = await findOAuthAttempt(state);
+  const { attempt, config, payload, recovery } = await findOAuthAttempt(state);
 
   if (
     !matchesOAuthNonce(
@@ -266,44 +297,90 @@ export async function completeMercadoPagoOAuth(
     throw new Error("Navegador OAuth divergente.");
   }
 
-  // Reserva atômica: impede a reutilização do código.
-  const claimed = await db.mercadoPagoOAuthState.updateMany({
-    where: {
-      id: attempt.id,
-      consumedAt: null,
-      browserBindingHash: attempt.browserBindingHash,
-      expiresAt: { gt: new Date() },
-    },
-    data: {
-      consumedAt: new Date(),
-    },
+  if (code !== null && !isOAuthCredential(code)) {
+    throw new Error("Codigo de autorizacao invalido.");
+  }
+  const reservedAt = new Date();
+
+  // Consome o convite e, se for recuperacao, reserva a mesma conexao
+  // na mesma transacao. Nao envia codigo ao provedor sem os dois CAS.
+  await db.$transaction(async (tx) => {
+    const claimed = await tx.mercadoPagoOAuthState.updateMany({
+      where: {
+        id: attempt.id,
+        consumedAt: null,
+        browserBindingHash: attempt.browserBindingHash,
+        expiresAt: { gt: reservedAt },
+      },
+      data: { consumedAt: reservedAt },
+    });
+    if (claimed.count !== 1) throw new Error("Autorização já utilizada.");
+
+    if (code && payload.mode === "RECONNECT") {
+      if (!recovery) throw new Error("Conexao a recuperar ausente.");
+      assertReconnectBinding(
+        payload, recovery, config, attempt.restaurantId, reservedAt.getTime(),
+      );
+      const claimedConnection = await tx.mercadoPagoConnection.updateMany({
+        where: reconnectReservationWhere(recovery, config.restaurantSlug),
+        data: {
+          status: "REAUTHORIZATION_REQUIRED",
+          refreshAttemptId: attempt.id,
+          refreshStartedAt: reservedAt,
+        },
+      });
+      if (claimedConnection.count !== 1) {
+        throw new Error("Conexao alterada antes da recuperacao.");
+      }
+    }
   });
 
-  if (claimed.count !== 1) {
-    throw new Error("Autorização já utilizada.");
-  }
-
-  if (!code) {
-    return { connected: false };
-  }
-
-  const verifier = decryptOAuthSecret(
-    attempt.codeVerifierEncrypted,
-    {
-      restaurantId: attempt.restaurantId,
-      applicationId: config.applicationId,
-      environment: config.environment,
-      purpose: "code_verifier",
-      bindingId: attempt.stateHash,
-    },
-  );
+  if (!code) return { connected: false };
 
   // Não repetir automaticamente esta chamada.
   const tokens = await exchangeMercadoPagoAuthorizationCode(
     config,
     code,
-    verifier,
+    payload.verifier,
   );
+
+  if (payload.mode === "RECONNECT") {
+    if (!recovery || config.environment !== "PRODUCTION") {
+      throw new Error("Conexao produtiva divergente.");
+    }
+    const binding = {
+      restaurantId: recovery.restaurantId,
+      applicationId: config.applicationId,
+      environment: config.environment,
+      bindingId: recovery.id,
+    };
+    // Atualiza exclusivamente as credenciais da conexao congelada.
+    // A identidade e os relacionamentos de Payment nunca sao alterados.
+    const changed = await db.mercadoPagoConnection.updateMany({
+      where: reconnectCompletionWhere(
+        recovery, config.restaurantSlug, attempt.id, reservedAt,
+      ),
+      data: {
+        accessTokenEncrypted: encryptOAuthSecret(tokens.accessToken, {
+          ...binding, purpose: "access_token",
+        }),
+        refreshTokenEncrypted: encryptOAuthSecret(tokens.refreshToken, {
+          ...binding, purpose: "refresh_token",
+        }),
+        productionPublicKey: tokens.publicKey,
+        testPublicKey: null,
+        scopes: tokens.scopes,
+        tokenExpiresAt: tokens.expiresAt,
+        status: "CONNECTED",
+        refreshAttemptId: null,
+        refreshStartedAt: null,
+      },
+    });
+    if (changed.count !== 1) {
+      throw new Error("Reserva de recuperacao divergente.");
+    }
+    return { connected: true, environment: config.environment, reconnected: true };
+  }
 
   const connectionId = randomUUID();
 
@@ -338,5 +415,5 @@ export async function completeMercadoPagoOAuth(
     },
   });
 
-  return { connected: true, environment: config.environment };
+  return { connected: true, environment: config.environment, reconnected: false };
 }
