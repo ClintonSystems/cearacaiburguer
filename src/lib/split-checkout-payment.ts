@@ -8,8 +8,8 @@ import {
   readSplitProviderId,
   reconcileSplitPayment,
 } from "@/lib/mercado-pago-split-reconciliation";
-import { reserveSplitPayment } from "@/lib/payment-reservation";
 import { canStartSplitCharge } from "@/lib/mercado-pago-split-runtime";
+import { reserveSplitPayment } from "@/lib/payment-reservation";
 import { db } from "@/lib/prisma";
 
 export class SplitCheckoutPaymentError extends Error {

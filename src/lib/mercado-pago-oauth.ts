@@ -3,9 +3,9 @@ import "server-only";
 import {
   isOAuthCredential as isCredential,
   matchesOAuthCredentialEnvironment,
+  type MercadoPagoOAuthConfig,
   readMercadoPagoOAuthConfig,
   validateOAuthResponse,
-  type MercadoPagoOAuthConfig,
 } from "./mercado-pago-oauth-environment";
 
 export type { MercadoPagoOAuthConfig } from "./mercado-pago-oauth-environment";

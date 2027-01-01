@@ -8,10 +8,10 @@ import {
   recognizeTransparentOrderCommission,
 } from "@/lib/commission-recognition";
 import { matchesProviderEnvironment } from "@/lib/mercado-pago-oauth-environment";
-import { getSplitRuntimeConfig } from "@/lib/mercado-pago-split-runtime";
 import { getSplitSellerCredential } from "@/lib/mercado-pago-split-connection";
 import { decideSplitPayment } from "@/lib/mercado-pago-split-decision";
 import { reconcileObservedSplitFullRefund } from "@/lib/mercado-pago-split-refund";
+import { getSplitRuntimeConfig } from "@/lib/mercado-pago-split-runtime";
 import {
   cents,
   record,

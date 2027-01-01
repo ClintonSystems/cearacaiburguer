@@ -4,8 +4,8 @@ import {
   assertSplitChargeAllowed,
   assertSplitFinancialOperationAllowed,
   matchesSplitRuntimeCredential,
-  type SplitFinancialOperation,
   readMercadoPagoOAuthConfig,
+  type SplitFinancialOperation,
 } from "@/lib/mercado-pago-oauth-environment";
 import { getSandboxOAuthConfig } from "@/lib/mercado-pago-oauth-flow";
 

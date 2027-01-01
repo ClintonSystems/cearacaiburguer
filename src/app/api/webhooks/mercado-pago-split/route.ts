@@ -1,6 +1,6 @@
 import { reconcileSplitWebhook } from "@/lib/mercado-pago-split-reconciliation";
-import { handleSplitWebhook } from "@/lib/mercado-pago-split-webhook";
 import { getSplitWebhookSettings } from "@/lib/mercado-pago-split-runtime";
+import { handleSplitWebhook } from "@/lib/mercado-pago-split-webhook";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

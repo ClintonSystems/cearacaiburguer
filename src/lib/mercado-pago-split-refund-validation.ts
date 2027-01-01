@@ -1,6 +1,6 @@
+import { isValidCardInstallments } from "./card-installments";
 import { matchesProviderEnvironment, type MercadoPagoEnvironment } from "./mercado-pago-oauth-environment";
 import { cents, record, validateSplitFee, validateSplitPaidAmount } from "./mercado-pago-split-validation";
-import { isValidCardInstallments } from "./card-installments";
 
 export type SplitRefundIdentity = {
   environment: MercadoPagoEnvironment;

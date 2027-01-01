@@ -5,8 +5,8 @@ import {
 } from "@/lib/mercado-pago-oauth-crypto";
 import {
   matchesSplitCredentialPrefix,
-  selectSplitPublicKey,
   type MercadoPagoEnvironment,
+  selectSplitPublicKey,
 } from "@/lib/mercado-pago-oauth-environment";
 import { getSplitRuntimeConfig } from "@/lib/mercado-pago-split-runtime";
 import { db } from "@/lib/prisma";

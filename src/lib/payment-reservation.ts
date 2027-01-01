@@ -12,7 +12,7 @@ import {
 } from "@prisma/client";
 
 import { assertPendingTransparentCommission } from "@/lib/commission-recognition";
-import { selectSplitPublicKey, type MercadoPagoEnvironment } from "@/lib/mercado-pago-oauth-environment";
+import { type MercadoPagoEnvironment,selectSplitPublicKey } from "@/lib/mercado-pago-oauth-environment";
 import { requireSplitCharge } from "@/lib/mercado-pago-split-runtime";
 import { db } from "@/lib/prisma";
 

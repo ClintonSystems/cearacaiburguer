@@ -3,7 +3,6 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 
 import { matchesSplitCredentialPrefix } from "@/lib/mercado-pago-oauth-environment";
-import { assertSplitRuntimeCredential, requireSplitFinancialOperation } from "@/lib/mercado-pago-split-runtime";
 import { getSplitSellerCredential } from "@/lib/mercado-pago-split-connection";
 import {
   classifySplitPixCancellation,
@@ -12,6 +11,7 @@ import {
   type SplitPixCancellationState,
 } from "@/lib/mercado-pago-split-pix-cancel-validation";
 import { reconcileSplitPayment } from "@/lib/mercado-pago-split-reconciliation";
+import { assertSplitRuntimeCredential, requireSplitFinancialOperation } from "@/lib/mercado-pago-split-runtime";
 import { cents, record } from "@/lib/mercado-pago-split-validation";
 import { db } from "@/lib/prisma";
 

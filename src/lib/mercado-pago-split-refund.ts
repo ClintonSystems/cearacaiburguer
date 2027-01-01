@@ -5,7 +5,6 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 
 import { matchesSplitCredentialPrefix } from "@/lib/mercado-pago-oauth-environment";
-import { assertSplitRuntimeCredential, getSplitRuntimeConfig } from "@/lib/mercado-pago-split-runtime";
 import { getSplitSellerCredential } from "@/lib/mercado-pago-split-connection";
 import {
   canRequestSplitFullRefund,
@@ -15,6 +14,7 @@ import {
   splitFullRefundAction,
   type SplitRefundIdentity,
 } from "@/lib/mercado-pago-split-refund-validation";
+import { assertSplitRuntimeCredential, getSplitRuntimeConfig } from "@/lib/mercado-pago-split-runtime";
 import { cents, record } from "@/lib/mercado-pago-split-validation";
 import { db } from "@/lib/prisma";
 
