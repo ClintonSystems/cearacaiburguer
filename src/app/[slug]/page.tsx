@@ -3,8 +3,11 @@ import { notFound } from "next/navigation";
 
 import RestaurantFooter from "@/components/restaurant/RestaurantFooter";
 import { db } from "@/lib/prisma";
+import { getRestaurantAvailability } from "@/lib/restaurant-availability";
 
 import ConsumptionMethodOption from "./components/ConsumptionMethodOption";
+
+export const dynamic = "force-dynamic";
 
 interface RestaurantPageProps {
   params: Promise<{ slug: string }>;
@@ -20,6 +23,12 @@ const RestaurantPage = async ({ params }: RestaurantPageProps) => {
   if (!restaurant) {
     return notFound();
   }
+
+  const availability = getRestaurantAvailability(
+    restaurant,
+    new Date(),
+    process.env.ORDERS_ENABLED === "true",
+  );
 
   return (
     <div className="flex min-h-[100svh] flex-col bg-[#3c1622]">
@@ -44,6 +53,12 @@ const RestaurantPage = async ({ params }: RestaurantPageProps) => {
           <p className="text-white">Escolha como quer receber seu pedido e aproveite nossos sabores.</p>
         </div>
 
+        {!availability.acceptingOrders && (
+          <p className="mb-5 w-full max-w-md rounded-xl border border-[#fdd77c]/40 bg-white/10 p-4 text-center text-sm font-medium text-[#fdd77c]" role="status">
+            {availability.message} Você ainda pode consultar o cardápio.
+          </p>
+        )}
+
         <div
           className={`grid w-full max-w-md gap-4 pb-5 ${
             restaurant.deliveryEnabled ? "grid-cols-2" : "grid-cols-1"
@@ -51,7 +66,7 @@ const RestaurantPage = async ({ params }: RestaurantPageProps) => {
         >
           {restaurant.deliveryEnabled && (
             <ConsumptionMethodOption
-              buttonText="Entrega em casa"
+              buttonText={availability.acceptingOrders ? "Entrega em casa" : "Ver cardápio (entrega)"}
               imageAlt="Receba seu pedido no seu endereço"
               imageUrl="dine_in.svg"
               option="DELIVERY"
@@ -60,7 +75,7 @@ const RestaurantPage = async ({ params }: RestaurantPageProps) => {
           )}
 
           <ConsumptionMethodOption
-            buttonText="Retirada na loja"
+            buttonText={availability.acceptingOrders ? "Retirada na loja" : "Ver cardápio (retirada)"}
             imageAlt="Retire seu pedido no restaurante"
             imageUrl="take_away.svg"
             option="TAKEAWAY"

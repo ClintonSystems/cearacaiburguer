@@ -2,9 +2,12 @@ import { notFound } from "next/navigation";
 
 import { db } from "@/lib/prisma";
 import { calculateProductPricing, toPriceInCents } from "@/lib/product-pricing";
+import { getRestaurantAvailability } from "@/lib/restaurant-availability";
 
 import RestaurantCategories from "./components/categories";
 import RestaurantHeader from "./components/header";
+
+export const dynamic = "force-dynamic";
 
 interface RestaurantMenuPageProps {
   params: Promise<{ slug: string }>;
@@ -55,6 +58,10 @@ const RestaurantMenuPage = async ({
     return notFound();
   }
 
+  const availability = getRestaurantAvailability(
+    restaurant, new Date(), process.env.ORDERS_ENABLED === "true",
+  );
+
   const menuRestaurant = {
     name: restaurant.name,
     avatarImageUrl: restaurant.avatarImageUrl,
@@ -79,7 +86,7 @@ const RestaurantMenuPage = async ({
         }}
       />
 
-      <RestaurantCategories restaurant={menuRestaurant} />
+      <RestaurantCategories restaurant={menuRestaurant} availability={availability} />
     </div>
   );
 };

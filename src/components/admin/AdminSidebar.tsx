@@ -17,6 +17,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 
+import AdminLogoutButton from "@/components/admin/AdminLogoutButton";
 import { useNewOrderAlert } from "@/components/admin/NewOrderAlert";
 
 const menuItems = [
@@ -65,9 +66,9 @@ export default function AdminSidebar() {
   const { pendingCount } = useNewOrderAlert();
 
   return (
-    <aside className="w-full min-w-0 shrink-0 border-b border-gray-200 bg-white lg:min-h-screen lg:w-64 lg:border-b-0 lg:border-r">
+    <aside className="w-full min-w-0 shrink-0 border-b border-gray-200 bg-white lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:w-64 lg:flex-col lg:overflow-hidden lg:border-b-0 lg:border-r">
       {/* Identidade visual */}
-      <div className="flex min-h-16 items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 lg:h-20 lg:px-6">
+      <div className="flex min-h-16 items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 lg:h-20 lg:shrink-0 lg:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800 lg:h-11 lg:w-11">
             <Image
@@ -107,7 +108,9 @@ export default function AdminSidebar() {
       <nav
         id="admin-navigation"
         aria-label="Menu administrativo"
-        className={`${isMenuOpen ? "block" : "hidden"} p-3 lg:block lg:p-4`}
+        className={`${
+          isMenuOpen ? "block" : "hidden"
+        } p-3 lg:block lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:p-4`}
       >
         <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-gray-400">
           Menu principal
@@ -155,13 +158,23 @@ export default function AdminSidebar() {
         </div>
       </nav>
 
-      {/* Rodapé desktop */}
-      <div className="mt-4 hidden border-t border-gray-100 px-6 py-5 lg:block">
-        <p className="text-xs text-gray-400">Ceará Açaí Burguer</p>
+      {/* Rodapé da barra lateral */}
+      <div
+        id="admin-logout"
+        className={`${
+          isMenuOpen ? "block" : "hidden"
+        } px-3 pb-3 lg:mt-auto lg:block lg:shrink-0 lg:px-4 lg:pb-4`}
+        aria-controls="admin-navigation admin-logout"
+      >
+        <div className="hidden px-4 pt-3 lg:block">
+          <p className="text-xs text-gray-400">Ceará Açaí Burguer</p>
 
-        <p className="mt-1 text-xs text-gray-400">
-          Gerenciamento do restaurante
-        </p>
+          <p className="mt-1 text-xs text-gray-400">
+            Gerenciamento do restaurante
+          </p>
+        </div>
+
+        <AdminLogoutButton />
       </div>
     </aside>
   );

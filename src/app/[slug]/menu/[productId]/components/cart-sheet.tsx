@@ -9,11 +9,12 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { formatCurrency } from "@/helpers/format-currency";
+import type { RestaurantAvailability } from "@/lib/restaurant-availability";
 
 import { CartContext } from "../../contexts/cart";
 import CartProductItem from "./cart-product-item";
 import FinishOrderDialog from "./finish-order-dialog";
-const CartSheet = () => {
+const CartSheet = ({ availability }: { availability: RestaurantAvailability }) => {
   const { isOpen, toggleCart, products, total } = useContext(CartContext);
 
   const [finishOrderDialogIsOpen, setFinishOrderDialogIsOpen] = useState(false);
@@ -41,11 +42,15 @@ const CartSheet = () => {
             </CardContent>
           </Card>
 
+          {!availability.acceptingOrders && (
+            <p className="mb-3 text-sm text-[#fdd77c]" role="status">{availability.message}</p>
+          )}
           <Button
             className="w-full rounded-full bg-[#67ab4f] font-semibold text-[#24150f] hover:bg-[#82bd5b]"
             onClick={() => setFinishOrderDialogIsOpen(true)}
+            disabled={!availability.acceptingOrders}
           >
-            Finalizar pedido
+            {availability.acceptingOrders ? "Finalizar pedido" : "Pedidos indisponíveis"}
           </Button>
           <FinishOrderDialog
             open={finishOrderDialogIsOpen}

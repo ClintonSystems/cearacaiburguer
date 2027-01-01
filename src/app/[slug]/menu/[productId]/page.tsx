@@ -5,9 +5,12 @@ import {
   calculateProductPricing,
   toPriceInCents,
 } from "@/lib/product-pricing";
+import { getRestaurantAvailability } from "@/lib/restaurant-availability";
 
 import ProductDetails from "./components/product-details";
 import ProductHeader from "./components/product-header";
+
+export const dynamic = "force-dynamic";
 
 interface ProductPageProps {
   params: Promise<{ slug: string; productId: string }>;
@@ -25,6 +28,8 @@ const ProductPage = async ({ params }: ProductPageProps) => {
           slug: true,
           commissionEnabled: true,
           commissionRateBps: true,
+          ordersPaused: true,
+          closedWeekdays: true,
         },
       },
     },
@@ -44,6 +49,10 @@ const ProductPage = async ({ params }: ProductPageProps) => {
     product.restaurant,
   );
 
+  const availability = getRestaurantAvailability(
+    product.restaurant, new Date(), process.env.ORDERS_ENABLED === "true",
+  );
+
   const publicProduct = {
     ...product,
     price: pricing.finalPriceInCents / 100,
@@ -61,7 +70,7 @@ const ProductPage = async ({ params }: ProductPageProps) => {
           imageUrl: product.imageUrl,
         }}
       />
-      <ProductDetails product={publicProduct} />
+      <ProductDetails product={publicProduct} availability={availability} />
     </div>
   );
 };

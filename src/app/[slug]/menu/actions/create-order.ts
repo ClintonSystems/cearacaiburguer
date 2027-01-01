@@ -23,6 +23,7 @@ import {
   calculateOrderPricing,
   toPriceInCents,
 } from "@/lib/product-pricing";
+import { getRestaurantAvailability } from "@/lib/restaurant-availability";
 
 import { isValidCpf, removeCpfPunctuation } from "../helpers/cpf";
 
@@ -189,6 +190,11 @@ export const createOrder = async (input: CreateOrderInput) => {
 
   if (!restaurant) {
     throw new Error("Restaurante não encontrado.");
+  }
+
+  const availability = getRestaurantAvailability(restaurant, new Date());
+  if (!availability.acceptingOrders) {
+    return { error: availability.message } as const;
   }
 
   // Validação dos produtos.
@@ -381,77 +387,99 @@ export const createOrder = async (input: CreateOrderInput) => {
     totalInCents,
   );
 
-  const order = await db.order.create({
-    data: {
-      status: "PENDING",
+  const order = await db.$transaction(async (tx) => {
+    // Revalida após cálculo de frete e preparação do pedido. O bloqueio
+    // serializa a criação com a alteração de funcionamento do administrador.
+    const [current] = await tx.$queryRaw<
+      Array<{ ordersPaused: boolean; closedWeekdays: number[] }>
+    >`SELECT "ordersPaused", "closedWeekdays"
+      FROM "Restaurant"
+      WHERE "id" = ${restaurant.id}
+      FOR UPDATE`;
 
-      customerName: name,
-      customerCpf: cpf,
-      customerPhone: `55${phone}`,
+    if (!current) throw new Error("Restaurante não encontrado.");
 
-      customerWhatsappOptIn,
+    const finalAvailability = getRestaurantAvailability(
+      current, new Date(), process.env.ORDERS_ENABLED === "true",
+    );
+    if (!finalAvailability.acceptingOrders) {
+      return { error: finalAvailability.message } as const;
+    }
 
-      customerWhatsappOptInAt: customerWhatsappOptIn ? new Date() : null,
+    return tx.order.create({
+      data: {
+        status: "PENDING",
 
-      observations,
+        customerName: name,
+        customerCpf: cpf,
+        customerPhone: `55${phone}`,
 
-      deliveryAddress,
+        customerWhatsappOptIn,
 
-      deliveryZipCode: address?.zipCode ?? null,
+        customerWhatsappOptInAt: customerWhatsappOptIn ? new Date() : null,
 
-      deliveryStreet: address?.street ?? null,
+        observations,
 
-      deliveryNumber: address?.number ?? null,
+        deliveryAddress,
 
-      deliveryNeighborhood: address?.neighborhood ?? null,
+        deliveryZipCode: address?.zipCode ?? null,
 
-      deliveryCity: address?.city ?? null,
+        deliveryStreet: address?.street ?? null,
 
-      deliveryState: address?.state ?? null,
+        deliveryNumber: address?.number ?? null,
 
-      deliveryComplement: address?.complement || null,
+        deliveryNeighborhood: address?.neighborhood ?? null,
 
-      deliveryReference: address?.reference || null,
+        deliveryCity: address?.city ?? null,
 
-      deliveryDistanceKm,
-      deliveryPricingMethod,
+        deliveryState: address?.state ?? null,
 
-      deliveryFee: deliveryFeeInCents / 100,
+        deliveryComplement: address?.complement || null,
 
-      paymentMethod: input.paymentMethod,
-      paymentIntegration,
-      commissionExpected: Boolean(commission),
+        deliveryReference: address?.reference || null,
 
-      consumptionMethod: input.consumptionMethod,
+        deliveryDistanceKm,
+        deliveryPricingMethod,
 
-      total: totalInCents / 100,
+        deliveryFee: deliveryFeeInCents / 100,
 
-      restaurantId: restaurant.id,
+        paymentMethod: input.paymentMethod,
+        paymentIntegration,
+        commissionExpected: Boolean(commission),
 
-      orderProducts: {
-        create: orderProducts,
+        consumptionMethod: input.consumptionMethod,
+
+        total: totalInCents / 100,
+
+        restaurantId: restaurant.id,
+
+        orderProducts: {
+          create: orderProducts,
+        },
+
+        ...(commission
+          ? {
+              commission: {
+                create: commission,
+              },
+            }
+          : {}),
       },
 
-      ...(commission
-        ? {
-            commission: {
-              create: commission,
-            },
-          }
-        : {}),
-    },
-
-    select: {
-      id: true,
-      accessToken: true,
-      paymentMethod: true,
-      paymentIntegration: true,
-      total: true,
-      deliveryFee: true,
-      deliveryDistanceKm: true,
-      deliveryPricingMethod: true,
-    },
+      select: {
+        id: true,
+        accessToken: true,
+        paymentMethod: true,
+        paymentIntegration: true,
+        total: true,
+        deliveryFee: true,
+        deliveryDistanceKm: true,
+        deliveryPricingMethod: true,
+      },
+    });
   });
+
+  if ("error" in order) return order;
 
   revalidatePath(`/${input.slug}/orders`);
 

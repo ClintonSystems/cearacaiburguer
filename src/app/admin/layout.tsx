@@ -13,7 +13,7 @@ export default async function AdminLayout({
   await requireAdmin();
 
   return (
-    <div className="min-h-screen bg-[#f7f7fa] text-gray-900">
+    <div className="min-h-screen bg-[#f7f7fa] text-gray-900 lg:pl-64">
       <NewOrderAlertProvider>
         <div className="flex min-h-screen min-w-0 flex-col lg:flex-row">
           <AdminSidebar />

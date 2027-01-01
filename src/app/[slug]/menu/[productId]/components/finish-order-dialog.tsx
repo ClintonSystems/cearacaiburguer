@@ -534,7 +534,7 @@ const FinishOrderDialog = ({ open, onOpenChange }: FinishOrderDialogProps) => {
           expectedDeliveryFee = deliveryQuote.result.fee;
         }
 
-        order = await createOrder({
+        const result = await createOrder({
           consumptionMethod: consumptionMethodParam as ConsumptionMethod,
 
           customerName: data.name,
@@ -562,6 +562,13 @@ const FinishOrderDialog = ({ open, onOpenChange }: FinishOrderDialogProps) => {
           paymentMethod,
         });
 
+        if ("error" in result) {
+          form.setError("root", { message: result.error });
+          router.refresh();
+          return;
+        }
+
+        order = result;
         setCreatedOrder(order);
       }
 

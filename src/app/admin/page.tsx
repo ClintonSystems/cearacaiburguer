@@ -12,7 +12,9 @@ import {
 import Link from "next/link";
 
 import AdminStats from "@/components/admin/AdminStats";
+import RestaurantAvailabilityCard from "@/components/admin/RestaurantAvailabilityCard";
 import { db } from "@/lib/prisma";
+import { getRestaurantAvailability } from "@/lib/restaurant-availability";
 
 export const dynamic = "force-dynamic";
 
@@ -208,6 +210,15 @@ export default async function AdminDashboard() {
           </span>
         </div>
       </section>
+
+      <RestaurantAvailabilityCard
+        initialSettings={{
+          ordersPaused: restaurant.ordersPaused,
+          closedWeekdays: restaurant.closedWeekdays,
+        }}
+        initialAvailability={getRestaurantAvailability(restaurant, new Date())}
+        ordersEnabled={process.env.ORDERS_ENABLED === "true"}
+      />
 
       {/* Indicadores */}
       <section>

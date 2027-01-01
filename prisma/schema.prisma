@@ -17,6 +17,10 @@ model Restaurant {
   coverImageUrl  String
   whatsappPhone  String?
 
+  // Controle de novos pedidos (independente da integracao financeira)
+  ordersPaused   Boolean @default(false)
+  closedWeekdays Int[]   @default([])
+
   // Configurações de entrega
   deliveryEnabled       Boolean @default(false)
   deliveryAddress       String  @default("Rua Guararapes, 1860, Pindorama, Belo Horizonte - MG")

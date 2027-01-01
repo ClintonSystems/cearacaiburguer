@@ -8,6 +8,7 @@ import { useContext, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { formatCurrency } from "@/helpers/format-currency";
+import type { RestaurantAvailability } from "@/lib/restaurant-availability";
 
 import { CartContext } from "../../contexts/cart";
 import CartSheet from "./cart-sheet";
@@ -23,9 +24,10 @@ interface ProductDetailsProps {
       };
     };
   }>;
+  availability: RestaurantAvailability;
 }
 
-const ProductDetails = ({ product }: ProductDetailsProps) => {
+const ProductDetails = ({ product, availability }: ProductDetailsProps) => {
   const { toggleCart, addProduct } = useContext(CartContext);
   const [quantity, setQuantity] = useState<number>(1);
 
@@ -37,6 +39,7 @@ const ProductDetails = ({ product }: ProductDetailsProps) => {
     setQuantity((prev) => prev + 1);
   };
   const handleAddToCart = () => {
+    if (!availability.acceptingOrders) return;
     addProduct({
       ...product,
       quantity,
@@ -76,6 +79,7 @@ const ProductDetails = ({ product }: ProductDetailsProps) => {
               variant="outline"
               className="h-8 w-8 rounded-xl bg-white text-[#3c1622]"
               onClick={handleDecreaseQuantity}
+              disabled={!availability.acceptingOrders}
             >
               <ChevronLeftIcon />
             </Button>
@@ -86,6 +90,7 @@ const ProductDetails = ({ product }: ProductDetailsProps) => {
               variant="secondary"
               className="h-8 w-8 rounded-xl bg-[#67ab4f] text-[#24150f] hover:bg-[#82bd5b]"
               onClick={handleIncreaseQuantity}
+              disabled={!availability.acceptingOrders}
             >
               <ChevronRightIcon />
             </Button>
@@ -118,16 +123,19 @@ const ProductDetails = ({ product }: ProductDetailsProps) => {
 
         {/* Botão */}
         <div className="px-5">
-          {" "}
+          {!availability.acceptingOrders && (
+            <p className="mt-2 text-sm font-medium text-[#fdd77c]" role="status">{availability.message}</p>
+          )}
           <Button
-            className="z-50 mt-6 w-full rounded-full bg-[#67ab4f] font-semibold text-[#24150f] hover:bg-[#82bd5b]"
+            className="z-50 mt-3 w-full rounded-full bg-[#67ab4f] font-semibold text-[#24150f] hover:bg-[#82bd5b]"
             onClick={handleAddToCart}
+            disabled={!availability.acceptingOrders}
           >
-            Adicionar à sacola
+            {availability.acceptingOrders ? "Adicionar à sacola" : "Pedidos indisponíveis"}
           </Button>
         </div>
       </div>
-      <CartSheet />
+      <CartSheet availability={availability} />
     </>
   );
 };

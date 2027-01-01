@@ -8,6 +8,7 @@ import { useContext, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { formatCurrency } from "@/helpers/format-currency";
+import type { RestaurantAvailability } from "@/lib/restaurant-availability";
 
 import CartSheet from "../[productId]/components/cart-sheet";
 import { CartContext } from "../contexts/cart";
@@ -17,13 +18,14 @@ interface RestaurantCategoriesProps {
   restaurant: Pick<Restaurant, "name" | "avatarImageUrl" | "description"> & {
     menuCategories: MenuCategoriesWithProducts[];
   };
+  availability: RestaurantAvailability;
 }
 
 type MenuCategoriesWithProducts = Prisma.MenuCategoryGetPayload<{
   include: { products: true };
 }>;
 
-const RestaurantCategories = ({ restaurant }: RestaurantCategoriesProps) => {
+const RestaurantCategories = ({ restaurant, availability }: RestaurantCategoriesProps) => {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
     restaurant.menuCategories[0]?.id ?? null,
   );
@@ -61,9 +63,9 @@ const RestaurantCategories = ({ restaurant }: RestaurantCategoriesProps) => {
             <p className="text-sm leading-relaxed text-white/75">{restaurant.description}</p>
           </div>
         </div>
-        <div className="mx-2 mt-1 flex items-center gap-1 text-xs text-[#a9dc84]">
-          <ClockIcon size={12} />
-          <p>Aberto!</p>
+        <div className={`mx-2 mt-2 flex items-start gap-2 text-sm ${availability.acceptingOrders ? "text-[#a9dc84]" : "text-[#fdd77c]"}`} role="status">
+          <ClockIcon size={16} className="mt-0.5 shrink-0" />
+          <p>{availability.message}</p>
         </div>
       </div>
       <ScrollArea className="w-full">
@@ -116,7 +118,7 @@ const RestaurantCategories = ({ restaurant }: RestaurantCategoriesProps) => {
             >
               Ver sacola
             </Button>
-          <CartSheet />
+          <CartSheet availability={availability} />
         </div>
       )}
     </div>
